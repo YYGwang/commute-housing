@@ -1,0 +1,261 @@
+/* ── 리셋 ─────────────────────────────────────────────── */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+  display: flex;
+  height: 100vh;
+  overflow: hidden;
+  background: #f4f5f7;
+}
+
+#root { display: flex; width: 100%; height: 100%; }
+
+/* ── 사이드 패널 ──────────────────────────────────────── */
+.panel {
+  width: 340px;
+  min-width: 340px;
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 2px 0 12px rgba(0,0,0,.08);
+  z-index: 10;
+}
+
+.panel-header {
+  padding: 20px 20px 0;
+}
+.panel-header h1 { font-size: 17px; font-weight: 700; color: #111; }
+.panel-header p  { font-size: 12px; color: #888; margin-top: 4px; }
+
+/* ── 탭 ──────────────────────────────────────────────── */
+.tab-bar {
+  display: flex;
+  margin: 14px 20px 0;
+  border-bottom: 2px solid #eee;
+}
+.tab-btn {
+  flex: 1;
+  padding: 10px 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #aaa;
+  background: none;
+  border: none;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -2px;
+  transition: all .15s;
+}
+.tab-btn.active { color: #4f6ef7; border-bottom-color: #4f6ef7; }
+
+/* ── 탭 콘텐츠 ───────────────────────────────────────── */
+.tab-panel { display: none; flex-direction: column; flex: 1; overflow: hidden; }
+.tab-panel.active { display: flex; }
+
+.panel-body {
+  padding: 20px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+/* ── 폼 필드 ─────────────────────────────────────────── */
+.field { margin-bottom: 16px; }
+.field label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: #555;
+  margin-bottom: 6px;
+}
+.field input[type="text"],
+.field input[type="number"],
+.field select {
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  font-size: 14px;
+  outline: none;
+  transition: border .15s;
+}
+.field input:focus, .field select:focus { border-color: #4f6ef7; }
+
+.range-row { display: flex; align-items: center; gap: 8px; }
+.range-row input[type="range"] { flex: 1; accent-color: #4f6ef7; }
+.range-row span { font-size: 12px; color: #999; }
+
+/* ── 토글 그룹 ───────────────────────────────────────── */
+.toggle-group { display: flex; gap: 8px; }
+.toggle-group label {
+  flex: 1;
+  padding: 8px 0;
+  text-align: center;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  font-size: 13px;
+  cursor: pointer;
+  color: #555;
+  transition: all .15s;
+}
+.toggle-group input { display: none; }
+.toggle-group label:has(input:checked) {
+  background: #4f6ef7;
+  border-color: #4f6ef7;
+  color: #fff;
+  font-weight: 600;
+}
+
+/* ── 버튼 ────────────────────────────────────────────── */
+.btn-primary {
+  width: 100%;
+  padding: 13px;
+  background: #4f6ef7;
+  color: #fff;
+  border: none;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  margin-top: 4px;
+  transition: background .15s;
+}
+.btn-primary:hover { background: #3b5be0; }
+.btn-primary:disabled { background: #aab4f5; cursor: not-allowed; }
+
+/* ── 시맨틱 검색 탭 ──────────────────────────────────── */
+.semantic-body {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex: 1;
+  overflow-y: auto;
+}
+.semantic-hint {
+  font-size: 12px;
+  color: #666;
+  background: #f7f8ff;
+  border-radius: 8px;
+  padding: 10px 12px;
+  line-height: 1.7;
+}
+.semantic-hint strong { color: #4f6ef7; }
+
+.chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  padding: 5px 12px;
+  border: 1px solid #ddd;
+  border-radius: 20px;
+  font-size: 12px;
+  color: #555;
+  cursor: pointer;
+  background: #fff;
+  transition: all .15s;
+}
+.chip:hover { border-color: #4f6ef7; color: #4f6ef7; background: #f0f3ff; }
+
+.semantic-textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1.5px solid #ddd;
+  border-radius: 10px;
+  font-size: 14px;
+  font-family: inherit;
+  outline: none;
+  resize: none;
+  min-height: 76px;
+  transition: border .15s;
+}
+.semantic-textarea:focus { border-color: #4f6ef7; }
+
+.slider-row { display: flex; flex-direction: column; gap: 6px; }
+.slider-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+  color: #555;
+}
+.slider-label span { color: #4f6ef7; }
+.sim-slider { width: 100%; accent-color: #4f6ef7; }
+.slider-hint {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #bbb;
+}
+
+/* ── 결과 요약 ───────────────────────────────────────── */
+.result-summary {
+  padding: 14px 20px;
+  border-top: 1px solid #eee;
+  font-size: 13px;
+  color: #444;
+  min-height: 48px;
+}
+.result-summary .count { font-weight: 700; color: #4f6ef7; }
+.result-summary .error { color: #e53935; }
+
+/* ── 매물 리스트 ─────────────────────────────────────── */
+.result-list {
+  border-top: 1px solid #eee;
+  overflow-y: auto;
+  max-height: 260px;
+}
+.prop-item {
+  padding: 12px 20px;
+  border-bottom: 1px solid #f0f0f0;
+  cursor: pointer;
+  transition: background .1s;
+}
+.prop-item:hover { background: #f7f8ff; }
+.prop-tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 4px;
+  margin-bottom: 4px;
+}
+.tag-월세 { background: #fff3e0; color: #e65100; }
+.tag-전세 { background: #e8f5e9; color: #2e7d32; }
+.prop-price { font-size: 14px; font-weight: 700; color: #111; }
+.prop-info  { font-size: 12px; color: #777; margin-top: 2px; }
+.sim-badge {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #e8f0ff;
+  color: #4f6ef7;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+/* ── 로딩 오버레이 ───────────────────────────────────── */
+.loading-overlay {
+  display: none;
+  position: absolute;
+  top: 0; left: 340px; right: 0; bottom: 0;
+  background: rgba(255,255,255,.6);
+  z-index: 999;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 12px;
+}
+.loading-overlay.show { display: flex; }
+.spinner {
+  width: 36px; height: 36px;
+  border: 4px solid #ddd;
+  border-top-color: #4f6ef7;
+  border-radius: 50%;
+  animation: spin .8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.loading-overlay p { font-size: 14px; color: #555; }
+
+/* ── 지도 컨테이너 ───────────────────────────────────── */
+.map-container { flex: 1; }
