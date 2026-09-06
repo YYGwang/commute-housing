@@ -53,7 +53,7 @@ async def get_db_conn() -> asyncpg.Connection:
     db_url = os.getenv("DATABASE_URL", "")
     # asyncpg는 postgresql:// 스키마 사용 (asyncpg:// 아님)
     db_url = db_url.replace("postgresql+asyncpg://", "postgresql://")
-    return await asyncpg.connect(db_url)
+    return await asyncpg.connect(db_url, ssl="require")
 
 
 async def run_migration(conn: asyncpg.Connection):
