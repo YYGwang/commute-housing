@@ -1,0 +1,9 @@
+# 공부자료 실습 전용 추가 패키지 (앱 requirements.txt 와 별도)
+# backend/.venv 에서:  pip install -r ../docs/study/requirements-study.txt
+lightgbm
+catboost
+pytorch-tabnet
+entmax
+tabpfn
+shap>=0.46      # numpy 2.x 호환 버전
+matplotlib

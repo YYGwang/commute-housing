@@ -46,7 +46,7 @@ from dotenv import load_dotenv
 load_dotenv(os.path.join(os.path.dirname(__file__), "../../.env"))
 
 from app.services.molit import fetch_sh_rent_all_pages
-from app.services.geocode import geocode_address
+from app.services.geocode import geocode_dong_address
 
 
 async def get_db_conn() -> asyncpg.Connection:
@@ -87,7 +87,7 @@ async def load(lawd_cd: str, deal_ymd: str, dry_run: bool = False):
 
         # Kakao 지오코딩
         try:
-            geo = await geocode_address(address)
+            geo = await geocode_dong_address(address)
             lat = geo["y"]
             lng = geo["x"]
         except Exception as e:

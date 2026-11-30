@@ -8,9 +8,13 @@ Endpoint: https://apis.data.go.kr/1613000/RTMSDataSvcSHRent/getRTMSDataSvcSHRent
   sggCd, totalFloorAr, umdNm, useRRRight
 """
 
+import asyncio
 import httpx
 import xml.etree.ElementTree as ET
 from app.core.config import settings
+
+# 연결 관련 예외 (타임아웃, 연결 실패) 발생 시 재시도 대상
+RETRYABLE_EXCEPTIONS = (httpx.ConnectTimeout, httpx.ReadTimeout, httpx.ConnectError, httpx.RemoteProtocolError)
 
 MOLIT_BASE_URL = "https://apis.data.go.kr/1613000/RTMSDataSvcSHRent/getRTMSDataSvcSHRent"
 
@@ -59,12 +63,14 @@ async def fetch_sh_rent(
     deal_ymd: str,
     page_no: int = 1,
     num_of_rows: int = 100,
+    max_retries: int = 3,
 ) -> list[dict]:
     """
     단독다가구 전월세 실거래가 조회
 
     :param lawd_cd: 법정동코드 앞 5자리 (예: 서울 강남구 = 11680)
     :param deal_ymd: 계약년월 YYYYMM (예: 202404)
+    :param max_retries: 연결 실패 시 재시도 횟수
     :return: 파싱된 매물 리스트
     """
     params = {
@@ -76,9 +82,21 @@ async def fetch_sh_rent(
     }
 
     headers = {"accept": "*/*"}
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        response = await client.get(MOLIT_BASE_URL, params=params, headers=headers)
-        response.raise_for_status()
+
+    response = None
+    for attempt in range(1, max_retries + 1):
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                response = await client.get(MOLIT_BASE_URL, params=params, headers=headers)
+                response.raise_for_status()
+            break
+        except RETRYABLE_EXCEPTIONS as e:
+            if attempt < max_retries:
+                wait_sec = attempt * 3  # 3초, 6초, 9초...
+                print(f"  [재시도 {attempt}/{max_retries}] {type(e).__name__} 발생 → {wait_sec}초 후 재시도 (lawd_cd={lawd_cd}, deal_ymd={deal_ymd})")
+                await asyncio.sleep(wait_sec)
+            else:
+                raise
 
     root = ET.fromstring(response.text)
 

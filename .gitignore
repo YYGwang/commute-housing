@@ -1,8 +1,37 @@
+# ── 비밀 값 ──
 .env
+.env.local
+
+# ── 설치·빌드 결과물 (설치하면 다시 생김) ──
+node_modules/
+frontend/dist/
 __pycache__/
 *.pyc
 .pytest_cache/
+.venv
 .venv/
+.venv.nosync/
 venv/
 *.egg-info/
 .DS_Store
+
+# ── 큰 데이터·모델 (README 의 '데이터 준비' 참고) ──
+data/
+backend/data/
+backend/models/
+*.img
+backups/
+tools/r5/compare_result*.csv
+tools/r5/.venv*
+
+# ── 개인 문서 (지원서·발표자료·분석 노트 — 공개하지 않음) ──
+analysis/
+docs/*.pptx
+docs/*.pdf
+docs/*.docx
+docs/창업도전이벤트_지원서_초안.md
+docs/새창_시장조사_데이터분석_프롬프트.md
+docs/~$*
+# (macOS 한글 파일명은 자모가 분리된 형태(NFD)로 저장될 수 있어 같은 이름을 한 번 더 적음)
+docs/창업도전이벤트_지원서_초안.md
+docs/새창_시장조사_데이터분석_프롬프트.md

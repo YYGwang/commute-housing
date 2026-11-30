@@ -1,0 +1,238 @@
+"""
+도착지 기준 통근 검색 (큰 그림 1단계: 계산기를 서비스에 연결).
+
+예전: 주소 → ODsay 등시선(현재는 원 모양 mock) → 그 안의 매물
+지금: 도착지 주소 + 도착 시각 → 우리 계산기(transit_router)로 수도권 정류장 전체 계산
+      → 매물마다 실제 통근 시간을 구해 N분 안의 매물만 반환 + 지도용 도달 영역
+
+통근 시간(commute_min) = 집에서 출발 ~ 도착지 도착까지 실제 이동 소요시간 (걷기·기다림·환승·탑승 포함).
+계산 기준 시각은 도착 09:00 고정(화면에서 받지 않음). 출발 시각 필터는 나중에 프로필 검색으로.
+"""
+from typing import Optional
+
+import numpy as np
+
+from app.db.database import get_pool
+from app.services.geocode import geocode_address
+from app.services import transit_router
+
+# 화면의 이동 수단 선택값 → 계산기 modes (2: 지하철+버스, 3: 버스만, 4: 지하철만)
+METHOD_TO_MODES = {2: "all", 3: "bus", 4: "rail"}
+
+
+def parse_hhmm(text: str) -> int:
+    h, m = text.split(":")
+    return int(h) * 3600 + int(m) * 60
+
+
+# 최근 계산 결과 몇 개를 보관 → 지도에서 매물 경로를 볼 때 같은 계산(약 3초)을 다시 하지 않음
+_CACHE: dict = {}
+_CACHE_MAX = 8      # 도착지 1곳당 전체·지하철만·버스만 3개까지 쓰므로
+
+
+def _departures(dest_lat: float, dest_lon: float, deadline: int, modes: str) -> dict:
+    key = (round(dest_lat, 6), round(dest_lon, 6), deadline, modes)
+    if key not in _CACHE:
+        if len(_CACHE) >= _CACHE_MAX:
+            _CACHE.pop(next(iter(_CACHE)))      # 가장 오래된 것 제거
+        _CACHE[key] = transit_router.latest_departures(dest_lat, dest_lon, deadline, modes=modes)
+    return _CACHE[key]
+
+
+def route_for(home_lat: float, home_lon: float, dest_lat: float, dest_lon: float,
+              search_method: int = 2, arrive_by: str = "09:00") -> dict:
+    """매물(집) → 도착지 경로. 통근 검색과 같은 계산 결과를 쓰므로 목록의 통근 시간과 일치한다."""
+    res = _departures(dest_lat, dest_lon, parse_hhmm(arrive_by), METHOD_TO_MODES.get(search_method, "all"))
+    return transit_router.route_from(res, home_lat, home_lon)
+
+
+def _summary(name: str, r: dict) -> dict:
+    rides = [l for l in r["경로"] if l["수단"] in ("지하철", "버스")]
+    walk = sum(l["분"] for l in r["경로"] if l["수단"].startswith("도보"))
+    return {"이름": name, "소요_분": r["소요_분"], "탑승_횟수": len(rides), "도보_분": walk,
+            "노선": [l.get("노선") for l in rides], "수단": sorted({l["수단"] for l in rides}), "경로": r}
+
+
+# 보여줄 가치가 없는 선택지 거르기: 가장 빠른 것보다 너무 오래 걸리거나, 너무 많이 걷는 경로
+OPTION_MAX_EXTRA_MIN = 25
+OPTION_MAX_WALK_MIN = 30
+
+
+def route_options(home_lat: float, home_lon: float, dest_lat: float, dest_lon: float,
+                  search_method: int = 2, arrive_by: str = "09:00") -> dict:
+    """
+    매물 → 도착지 '가는 방법' 여러 개 (모든 방법을 보여주며 선택권을 주기 — 서비스 목표).
+
+    1) 탑승 횟수별 (시간 × 환승 횟수의 파레토 집합):
+       RAPTOR 라운드 k = 차를 k번까지 타는 가장 빠른 경로. 더 적게 타는데 시간도 같거나 짧은 경로가 있으면 뺀다.
+       → McRAPTOR 를 '시간·환승' 두 기준으로 돌린 결과와 같다 (Delling 외 2012, 4장).
+    2) 지하철만 / 버스만: 탈것을 제한한 RAPTOR 를 따로 돌려, 위에 없던 경로면 추가.
+    (덜 걷기 같은 세 번째 기준은 McRAPTOR 라벨 묶음이 필요 — 다음 단계)
+    """
+    deadline = parse_hhmm(arrive_by)
+    modes = METHOD_TO_MODES.get(search_method, "all")
+    res = _departures(dest_lat, dest_lon, deadline, modes)
+    opts, seen, best = [], set(), 10 ** 9
+    n_rounds = len(res.get("rounds", [None, None])) - 1
+    for k in range(1, max(n_rounds, 1) + 1):
+        r = transit_router.route_from(res, home_lat, home_lon, rides=k if n_rounds else None)
+        sig = tuple(l.get("노선") for l in r["경로"] if "노선" in l)
+        if r["소요_분"] < best and sig not in seen:
+            best = r["소요_분"]
+            seen.add(sig)
+            opts.append(_summary("", r))
+    for o in opts:
+        o["이름"] = "걸어서" if o["탑승_횟수"] == 0 else ("한 번에" if o["탑승_횟수"] == 1 else f"환승 {o['탑승_횟수'] - 1}번")
+    if opts:
+        opts[-1]["이름"] = f"가장 빠름 · {opts[-1]['이름']}"
+        opts.insert(0, opts.pop())        # 가장 빠른 것을 맨 앞에
+
+    if modes == "all":
+        for m, name, kind in (("rail", "지하철만", "지하철"), ("bus", "버스만", "버스")):
+            if any(o["수단"] == [kind] for o in opts):      # 이미 그 탈것만 타는 선택지가 있으면 생략
+                continue
+            r = transit_router.route_from(_departures(dest_lat, dest_lon, deadline, m), home_lat, home_lon)
+            sig = tuple(l.get("노선") for l in r["경로"] if "노선" in l)
+            if sig and sig not in seen:
+                seen.add(sig)
+                opts.append(_summary(name, r))
+    if opts:
+        fastest = opts[0]["소요_분"]
+        opts = [opts[0]] + [o for o in opts[1:] if o["소요_분"] <= fastest + OPTION_MAX_EXTRA_MIN
+                            and o["도보_분"] <= OPTION_MAX_WALK_MIN]
+    return {"기준": f"평일 {arrive_by} 도착", "방법": opts}
+
+
+async def search_reachable(
+    address: str,
+    search_time: int,
+    search_method: int = 2,
+    arrive_by: str = "09:00",
+    contract_type: Optional[str] = None,
+    max_deposit: Optional[int] = None,
+    max_monthly_rent: Optional[int] = None,
+    limit: int = 50,
+    extra: Optional[dict] = None,
+) -> dict:
+    """extra: 추가 필터 (모두 선택) — house_type('다세대'|'연립'), min_area/max_area(㎡), min_build_year,
+    min_floor(층), deal_months(데이터의 가장 최근 계약일 기준 최근 N개월)"""
+    coords = await geocode_address(address)
+    dest_lat, dest_lon = coords["y"], coords["x"]
+    deadline = parse_hhmm(arrive_by)
+
+    res = _departures(dest_lat, dest_lon, deadline, METHOD_TO_MODES.get(search_method, "all"))
+    geojson = transit_router.reachable_area_geojson(res, search_time)
+
+    total, properties = await _properties_within(res, search_time, contract_type, max_deposit, max_monthly_rent, limit, extra or {},
+                                                 bbox=_bbox(geojson))
+
+    return {
+        "query": {
+            "address": address,
+            "resolved_address": coords["address"],
+            "search_time": search_time,
+            "search_method": search_method,
+            "arrive_by": arrive_by,
+            "contract_type": contract_type,
+            "max_deposit_man_won": max_deposit,
+            "max_monthly_rent_man_won": max_monthly_rent,
+            "extra": extra or {},
+        },
+        # 화면 코드가 이 이름을 쓰고 있어서 그대로 둔다. 의미는 "도착지(회사) 좌표"
+        "departure": {"x": dest_lon, "y": dest_lat},
+        "geojson": geojson,
+        "properties": {"total": total, "returned": len(properties), "items": properties},   # total = 조건에 맞는 전체, items는 limit까지
+    }
+
+
+BBOX_PAD_DEG = 0.01   # 영역 칸(500m) 가장자리 매물이 빠지지 않게 약 1km 여유
+
+
+def _bbox(geojson: dict):
+    """통근 가능 영역의 사각 범위 (경도·위도 최소/최대). 영역이 없으면 None"""
+    xs, ys = [], []
+
+    def walk(c):
+        if c and isinstance(c[0], (int, float)):
+            xs.append(c[0]); ys.append(c[1])
+        else:
+            for v in c or []:
+                walk(v)
+
+    g = geojson or {}
+    if "coordinates" in g:                       # reachable_area_geojson은 MultiPolygon 하나를 돌려준다
+        walk(g["coordinates"])
+    for f in g.get("features", []):              # FeatureCollection이 와도 동작하게
+        walk((f.get("geometry") or {}).get("coordinates"))
+    if not xs:
+        return None
+    return (float(min(xs)) - BBOX_PAD_DEG, float(min(ys)) - BBOX_PAD_DEG,
+            float(max(xs)) + BBOX_PAD_DEG, float(max(ys)) + BBOX_PAD_DEG)
+
+
+async def _properties_within(res, search_time, contract_type, max_deposit, max_monthly_rent, limit, extra=None, bbox=None):
+    extra = extra or {}
+    conditions = ["lat IS NOT NULL", "lng IS NOT NULL"]
+    params: list = []
+
+    def add(cond, value):
+        params.append(value)
+        conditions.append(cond.format(len(params)))
+
+    # 먼저 통근 가능 영역의 사각 범위 안만 꺼낸다 (geom GIST 인덱스 사용) — 데이터가 늘어도 검색이 느려지지 않게
+    if bbox:
+        params.extend(bbox)
+        n = len(params)
+        conditions.append(f"geom && ST_MakeEnvelope(${n-3}, ${n-2}, ${n-1}, ${n}, 4326)")
+
+    if contract_type:
+        add("contract_type = ${}", contract_type)
+    if max_deposit is not None:
+        add("deposit_man_won <= ${}", max_deposit)
+    if max_monthly_rent is not None:
+        add("monthly_rent_man_won <= ${}", max_monthly_rent)
+    # 추가 필터 — 실거래 신고 데이터에 있는 항목만 (방 개수·관리비 등은 데이터에 없음)
+    if extra.get("house_type") in ("다세대", "연립"):
+        add("house_type = ANY(${}::text[])", [extra["house_type"], "연립다세대"])
+    if extra.get("min_area") is not None:
+        add("area_m2 >= ${}", float(extra["min_area"]))
+    if extra.get("max_area") is not None:
+        add("area_m2 < ${}", float(extra["max_area"]))
+    if extra.get("min_build_year") is not None:
+        add("build_year::int >= ${}", int(extra["min_build_year"]))      # build_year는 전 건 4자리 숫자
+    if extra.get("min_floor") is not None:
+        add("floor::int >= ${}", int(extra["min_floor"]))                # 반지하는 -1, -2
+    if extra.get("deal_months"):
+        add("deal_date >= (SELECT max(deal_date) FROM properties) - make_interval(months => ${})", int(extra["deal_months"]))
+
+    query = f"""
+        SELECT id, sigungu, dong, jibun, full_address, floor, area_m2,
+               deposit_man_won, monthly_rent_man_won, contract_type,
+               deal_date::text AS deal_date, build_year, lat, lng,
+               admin_dong, admin_dong_code, admin_sigungu
+        FROM properties
+        WHERE {' AND '.join(conditions)}
+    """
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        rows = [dict(r) for r in await conn.fetch(query, *params)]
+    if not rows:
+        return 0, []
+
+    # 같은 좌표(같은 건물)는 한 번만 계산
+    coords = sorted({(float(r["lat"]), float(r["lng"])) for r in rows})
+    lats = np.array([c[0] for c in coords])
+    lons = np.array([c[1] for c in coords])
+    minutes = transit_router.commute_minutes(res, lats, lons, search_time)
+    by_coord = {c: m for c, m in zip(coords, minutes) if not np.isnan(m)}
+
+    hits = []
+    for r in rows:
+        m = by_coord.get((float(r["lat"]), float(r["lng"])))
+        if m is not None:
+            r["commute_min"] = int(np.ceil(m))
+            hits.append(r)
+    # 통근 시간이 짧은 순, 같으면 최근 거래 순
+    hits.sort(key=lambda r: r["deal_date"] or "", reverse=True)
+    hits.sort(key=lambda r: r["commute_min"])   # 안정 정렬이라 같은 통근 시간 안에서는 최근 거래 순이 유지됨
+    return len(hits), hits[:limit]

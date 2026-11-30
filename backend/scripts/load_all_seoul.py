@@ -25,7 +25,7 @@ from dotenv import load_dotenv
 load_dotenv(os.path.join(os.path.dirname(__file__), "../../.env"))
 
 from app.services.molit import fetch_sh_rent_all_pages
-from app.services.geocode import geocode_address
+from app.services.geocode import geocode_dong_address
 
 # 서울시 25개 구 법정동코드
 SEOUL_DISTRICTS = [
@@ -99,7 +99,7 @@ async def load_district(conn, lawd_cd: str, gu_name: str, deal_ymd: str, dry_run
             continue
 
         try:
-            geo = await geocode_address(address)
+            geo = await geocode_dong_address(address)
             lat = float(geo["y"])
             lng = float(geo["x"])
         except Exception:
