@@ -175,7 +175,7 @@ export default function MapView({ state, panelOpen = false, onSelect }) {
     drawRoute(layer, state.selectedRoute, leafletMap.current, panelOpenRef.current)
   }, [state.selectedRoute])
 
-  // ── 주변 가게 (상세 패널에서 고른 업종, 카카오 실시간) — 커서를 올리면 정보, 누르면 카카오맵 ──
+  // ── 주변 가게 (상세 패널에서 고른 업종, 카카오 실시간) — 커서를 올리면 정보, 누르면 네이버 지도 검색 ──
   useEffect(() => {
     const map = leafletMap.current
     if (!map) return
@@ -199,7 +199,7 @@ export default function MapView({ state, panelOpen = false, onSelect }) {
       const sub = (pl.category_name ?? '').split('>').map(s => s.trim()).filter(Boolean).slice(1).join(' › ')
       m.bindTooltip(
         `<b>${esc(pl.이름)}</b><br/>${esc(sub || state.places.label)} · 직선 ${pl.거리_m}m` +
-        (pl.전화 ? `<br/>${esc(pl.전화)}` : '') + (pl.링크 ? '<br/><span class="tip-hint">눌러서 카카오맵에서 보기</span>' : ''),
+        (pl.전화 ? `<br/>${esc(pl.전화)}` : '') + (pl.링크 ? '<br/><span class="tip-hint">눌러서 네이버 지도에서 보기</span>' : ''),
         { direction: 'top', offset: [0, -6], className: 'place-tooltip' },
       )
       if (pl.링크) m.on('click', () => window.open(pl.링크, '_blank', 'noopener'))

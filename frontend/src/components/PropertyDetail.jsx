@@ -109,7 +109,7 @@ function PlacesSection({ data, onShow, onHover }) {
                       <div className="place-name">{pl.이름}</div>
                       <div className="detail-muted">
                         {subCategory(pl.category_name) || k} · 직선 {pl.거리_m}m
-                        {pl.링크 && <> · <a href={pl.링크} target="_blank" rel="noopener noreferrer">카카오맵</a></>}
+                        {pl.링크 && <> · <a href={pl.링크} target="_blank" rel="noopener noreferrer">네이버 지도</a></>}
                       </div>
                     </li>
                   ))}
@@ -119,7 +119,7 @@ function PlacesSection({ data, onShow, onHover }) {
           </div>
         )
       })}
-      <p className="detail-muted place-note">카카오맵 실시간 정보예요. 업종에 커서를 올리면 지도에 표시돼요.</p>
+      <p className="detail-muted place-note">카카오 실시간 정보예요. 업종에 커서를 올리면 지도에 표시되고, 가게 평점은 네이버 지도에서 볼 수 있어요.</p>
     </div>
   )
 }

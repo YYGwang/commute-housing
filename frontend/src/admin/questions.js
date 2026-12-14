@@ -50,7 +50,7 @@ export const QUESTIONS = [
     options: [['korean', '한식'], ['chinese', '중식'], ['japanese', '일식'], ['western', '양식'], ['bunsik', '분식'], ['any', '상관없음']] },
   { id: 'nearby', step: 'life', text: '집 근처에 꼭 있었으면 하는 곳은?', type: 'multi', data: 'ok', source: '업종별 가게 수 (상가정보 18종)',
     options: [['cafe', '카페'], ['convenience', '편의점'], ['gym', '헬스장'], ['yoga', '요가·필라테스'], ['clinic', '병원·약국'], ['laundry', '세탁소'], ['study_cafe', '스터디카페']] },
-  { id: 'vibe', step: 'life', text: '동네 분위기는요?', type: 'single', data: 'partial', source: '술집 수 등으로 대체',
+  { id: 'vibe', step: 'life', text: '동네 분위기는요?', type: 'single', data: 'none', source: '점수에서 뺌 (느낌 평가는 나중에 디벨롭)',
     options: [['quiet', '조용한 곳'], [null, '상관없음'], ['lively', '번화한 곳']] },
   { id: 'slope', step: 'life', text: '오르막길은 괜찮아요?', type: 'single', data: 'partial', source: '경사도 (관악구만)',
     options: [[null, '괜찮음'], ['avoid', '피하고 싶음']] },

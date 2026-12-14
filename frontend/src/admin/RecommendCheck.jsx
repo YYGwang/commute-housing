@@ -3,7 +3,7 @@ import { adminFetch } from './auth'
 import AreaMap from './AreaMap'
 
 // 추천 Top 10: 질문지 답 전체(집 조건 + 통근 + 생활)로 동네 순위 + 근거
-// 백엔드: POST /admin/recommend (backend/app/services/admin_recommend.py) — 순위 기준은 임시, 점수를 다 보여줘서 확인하며 고친다
+// 백엔드: POST /admin/recommend (backend/app/services/admin_recommend.py) — 순위 = 적합도(생활 조건에 맞는 정도). 통근 시간은 필터·정보로만
 
 const pct = v => `${Math.round(v * 100)}`
 
@@ -57,7 +57,7 @@ export default function RecommendCheck({ answers, onRecord }) {
             <b>{res.도착지}</b> · {res.기준} → 단위 {res.단위} · 후보 <b>{res.후보_동네}곳</b> (조건 맞는 실거래 {res.거래_수.toLocaleString()}건)
           </p>
           <p className="adm-source">
-            점수 = {Object.entries(res.가중치).map(([k, v]) => `${k} ${v}`).join(' + ')}
+            적합도 = {Object.entries(res.반영_비율).map(([k, v]) => `${k} ${v}`).join(' + ')}
             {res.생활_업종.length > 0 && ` · 생활에서 본 업종: ${res.생활_업종.join(', ')}`}
           </p>
           <p className="adm-source">{res.안내}</p>
@@ -72,13 +72,13 @@ export default function RecommendCheck({ answers, onRecord }) {
                   <span className="adm-step-no">{t.순위}</span>
                   <span className="adm-rank-name"><b>{t.동네}</b> <small>{t.지역}</small></span>
                   <span className="adm-rank-meta">통근 {t.최단_통근_분}분 · 거래 {t.조건_맞는_거래}건</span>
-                  <span className="adm-rank-score">{t.총점.toFixed(2)}</span>
+                  <span className="adm-rank-score">{t.적합도.toFixed(2)}</span>
                 </button>
 
                 {open === t.순위 && (
                   <div className="adm-rank-body">
                     <div className="adm-scores">
-                      {Object.entries(t.점수).map(([k, v]) => (
+                      {Object.entries(t.항목별).map(([k, v]) => (
                         <div key={k} className="adm-score">
                           <span>{k}</span>
                           <span className="adm-bar-cell"><span className="adm-bar" style={{ width: `${Math.max(2, v * 100)}%` }} /></span>
@@ -97,8 +97,23 @@ export default function RecommendCheck({ answers, onRecord }) {
                         <tr><th>대표 건물 (통근 최단)</th><td>{t.대표_건물}</td></tr>
                         <tr><th>회사까지 경로</th><td className="adm-route">{t.대표_경로} (총 {t.최단_통근_분}분)</td></tr>
                         <tr><th>가장 가까운 역·정류장</th><td>{t['가장_가까운_역·정류장_m'] != null ? `직선 ${t['가장_가까운_역·정류장_m']}m` : '—'}{t.걷기_조건_충족 ? '' : ' (도보 조건 넘음)'}{t.가장_가까운_역_m != null ? ` · 지하철역 ${t.가장_가까운_역_m}m` : ' · 1km 안 지하철역 없음'}</td></tr>
-                        {Object.keys(t.가게_500m).length > 0 && (
-                          <tr><th>반경 500m 가게 수</th><td className="adm-route">{Object.entries(t.가게_500m).map(([k, v]) => `${k} ${v ?? '—'}곳`).join(' · ')}</td></tr>
+                        {t.가까운_상권 && (
+                          // 가장 가까운 주요 상권 (소상공인 주요상권, 1km 안일 때만) — 영역 안 가게 수와 구성
+                          <tr><th>가까운 주요 상권</th><td>
+                            <b>{t.가까운_상권.이름}</b> {t.가까운_상권.거리_m === 0 ? '(상권 안)' : `직선 약 ${t.가까운_상권.거리_m}m`}
+                            {` · 가게 ${t.가까운_상권.가게_수}곳 (술집 ${t.가까운_상권.구성.술집} · 음식점 ${t.가까운_상권.구성.음식점} · 카페 ${t.가까운_상권.구성.카페})`}
+                          </td></tr>
+                        )}
+                        {t.주변_가게?.length > 0 && (
+                          // 주변 가게: 해석 없이 사실만 — 반경 500m 안 개수 + 가장 가까운 곳 직선거리 (고른 업종 먼저, 그다음 기본 업종)
+                          <tr><th>주변 가게 (반경 500m)</th><td className="adm-route">
+                            {t.주변_가게.map(s => (
+                              <div key={s.업종}>
+                                <b>{s.업종} {s.개수_500m ?? '—'}곳</b>
+                                {s.가장_가까운_m != null && ` · 가장 가까운 곳 직선 약 ${s.가장_가까운_m}m`}
+                              </div>
+                            ))}
+                          </td></tr>
                         )}
                       </tbody>
                     </table>

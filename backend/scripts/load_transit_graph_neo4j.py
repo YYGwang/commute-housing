@@ -11,7 +11,7 @@
   (:Stop)-[:NEXT {line, express}]->(:Stop)              시각표에서 바로 다음 정차역 (시간은 넣지 않음)
                                                         express=true: 급행 열차로만 이어지는 구간 (중간 역을 건너뜀)
   (:Stop)-[:TRANSFER {seconds}]->(:Stop)                GTFS transfers.txt 최소 환승 시간
-  (:Stop)-[:LOCATED_IN]->(:Dong)                        승강장 좌표의 행정동 (카카오)
+  (:Stop)-[:LOCATED_IN]->(:Dong)                        승강장 좌표의 행정동 (통계청 경계, admin_dong_boundary)
 
   버스
   (:BusStop {stop_id, name, lat, lng, location})
@@ -25,15 +25,14 @@
   - 역 사이 걸리는 시간은 넣지 않는다 (회차마다 다름 → 통근 계산기가 시각표로 처리)
 
 실행 (backend 디렉토리에서):
-    python3 scripts/load_transit_graph_neo4j.py --dry-run     # GTFS만 읽어서 건수 확인 (Neo4j·카카오 안 씀)
-    python3 scripts/load_transit_graph_neo4j.py               # 적재 (승강장 행정동은 카카오 호출 약 800번)
+    python3 scripts/load_transit_graph_neo4j.py --dry-run     # GTFS만 읽어서 건수 확인 (Neo4j·DB 안 씀)
+    python3 scripts/load_transit_graph_neo4j.py               # 적재 (승강장 행정동은 Postgres 경계 표로 한 번에)
     python3 scripts/load_transit_graph_neo4j.py --skip-dong   # 행정동 연결 생략
     python3 scripts/load_transit_graph_neo4j.py --next-only   # NEXT 관계만 다시 만들기 (다른 노드·관계는 그대로)
 """
 import argparse
 import os
 import sys
-import time
 
 import numpy as np
 import pandas as pd
@@ -149,26 +148,27 @@ def build():
     }
 
 
-def kakao_admin_codes(points):
-    """승강장 좌표 → 행정동 (코드, 이름, 시군구). 카카오 coord2regioncode, region_type H"""
-    import httpx
-    key = os.getenv("KAKAO_REST_API_KEY", "")
-    out = {}
-    with httpx.Client(timeout=10) as client:
-        for i, (sid, lat, lng) in enumerate(points, 1):
-            try:
-                r = client.get("https://dapi.kakao.com/v2/local/geo/coord2regioncode.json",
-                               headers={"Authorization": f"KakaoAK {key}"}, params={"x": lng, "y": lat})
-                for d in r.json().get("documents", []):
-                    if d.get("region_type") == "H":
-                        out[sid] = {"admin_code": d["code"], "name": d["region_3depth_name"],
-                                    "sigungu": f"{d['region_1depth_name']} {d['region_2depth_name']}"}
-            except Exception as e:
-                print(f"    [카카오 실패] {sid}: {type(e).__name__}")
-            if i % 100 == 0:
-                print(f"    행정동 조회 {i}/{len(points)}")
-            time.sleep(0.05)
-    return out
+def boundary_admin_codes(points):
+    """승강장 좌표 → 행정동 (코드, 이름, 시군구).
+    ★ 매물과 같은 방법: Postgres admin_dong_boundary(통계청 경계)에 점을 꽂아 찾는다 (ST_Contains).
+      예전엔 카카오 API를 800번 불러 결과를 Neo4j에 저장했는데, 카카오 결과는 저장 금지(약관)이고
+      매물 쪽 기준과도 달라서 바꿨다. 쿼리 한 번이면 끝난다.
+    선행: load_admin_dong_boundary.py 실행 (admin_dong_boundary 표)"""
+    import psycopg2
+    from psycopg2.extras import execute_values
+    conn = psycopg2.connect(os.getenv("DATABASE_URL", ""))
+    try:
+        with conn.cursor() as cur:
+            rows = execute_values(cur, """
+                SELECT DISTINCT ON (v.sid) v.sid, b.code, b.dong, b.sigungu
+                FROM (VALUES %s) AS v(sid, lat, lng)
+                JOIN admin_dong_boundary b
+                  ON ST_Contains(b.geom, ST_SetSRID(ST_MakePoint(v.lng::float8, v.lat::float8), 4326))
+                ORDER BY v.sid, b.code""", points, page_size=len(points) or 1, fetch=True)
+    finally:
+        conn.close()
+    print(f"    경계 안에 든 승강장 {len(rows)}/{len(points)}")
+    return {sid: {"admin_code": code, "name": dong, "sigungu": sigungu} for sid, code, dong, sigungu in rows}
 
 
 NEXT_CYPHER = """UNWIND $rows AS r MATCH (a:Stop {stop_id: r.a}), (b:Stop {stop_id: r.b})
@@ -247,8 +247,8 @@ def write_neo4j(g, skip_dong: bool):
                 CREATE (a)-[:SERVED_BY]->(b)""", g["served_by"])
 
             if not skip_dong:
-                print("[행정동] 승강장 좌표 → 카카오 행정동")
-                regions = kakao_admin_codes([(x["stop_id"], x["lat"], x["lng"]) for x in g["rail_stops"]])
+                print("[행정동] 승강장 좌표 → 통계청 경계 행정동")
+                regions = boundary_admin_codes([(x["stop_id"], x["lat"], x["lng"]) for x in g["rail_stops"]])
                 rows = [{"stop_id": sid, **v} for sid, v in regions.items()]
                 # 매물이 없는 동이어도 역이 있으면 Dong을 만든다 (이름·시군구만)
                 s.run("""UNWIND $rows AS r

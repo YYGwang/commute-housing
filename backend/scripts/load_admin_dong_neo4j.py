@@ -64,6 +64,24 @@ SET d = r.props
 """
 
 
+SYNC_NAME_CYPHER = """
+UNWIND $rows AS r
+MATCH (d:Dong {admin_code: r.code})
+SET d.name = r.dong, d.sigungu = r.sigungu, d.full_name = r.sigungu + ' ' + r.dong
+RETURN count(d) AS n
+"""
+
+
+def fetch_boundary_names() -> list[dict]:
+    """admin_dong_boundary(통계청 경계) 1,187개 동의 코드·이름·시군구."""
+    conn = get_db_conn()
+    with conn.cursor() as cur:
+        cur.execute("SELECT code, dong, sigungu FROM admin_dong_boundary")
+        rows = [{"code": c, "dong": d, "sigungu": s} for c, d, s in cur.fetchall()]
+    conn.close()
+    return rows
+
+
 def get_db_conn():
     db_url = os.getenv("DATABASE_URL", "")
     db_url = db_url.replace("postgresql+asyncpg://", "postgresql://")
@@ -108,6 +126,9 @@ def main():
             # 예전(v0.3) 식별자 제약. 이름 형식이 바뀌어("서울 관악구"→"서울특별시 관악구") 충돌할 수 있어 없앤다
             session.run("DROP CONSTRAINT dong_full_name IF EXISTS")
             session.run(UPSERT_CYPHER, rows=rows)
+            # 매물은 없고 역만 있는 동(교통 스크립트가 만든 Dong)도 이름을 경계 표 기준으로 맞춘다
+            synced = session.run(SYNC_NAME_CYPHER, rows=fetch_boundary_names()).single()["n"]
+            print(f"[이름 맞춤] 경계 표 기준으로 이름 갱신한 Dong {synced}개")
             total = session.run("MATCH (d:Dong) RETURN count(d) AS c").single()["c"]
         print(f"[적재] Neo4j Dong 노드 {total}개\n")
 

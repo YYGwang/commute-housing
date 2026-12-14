@@ -5,6 +5,7 @@ agent/nodes.py의 amenity_node(챗봇용)와 api/routes/amenities.py(지도 팝�
 이 모듈의 로직을 공유한다.
 """
 import asyncio
+from urllib.parse import quote
 
 import httpx
 
@@ -60,6 +61,14 @@ async def _kakao_page(client, category_code: str, x: float, y: float, radius_m: 
     return response.json()
 
 
+def _naver_search_link(name: str, address: str | None) -> str:
+    """네이버 지도 검색 링크. 평점·리뷰는 사용자가 네이버에서 직접 본다 (우리는 저장·표시하지 않음).
+    같은 이름 지점이 여러 곳일 수 있어 '시군구 + 동'까지 붙인다 (도로명·번지는 빼야 검색이 잘 됨).
+    ※ 네이버가 공식 보장하는 주소 형식은 아니라, 바뀌면 이 함수만 고치면 된다."""
+    area = " ".join((address or "").split()[1:3])          # "서울 관악구 신림동 123" → "관악구 신림동"
+    return "https://map.naver.com/p/search/" + quote(f"{area} {name}".strip())
+
+
 def _place(d: dict) -> dict:
     """화면에 보여줄 가게 정보 (카카오 응답 그대로 — 저장하지 않고 실시간으로만 보여준다: 카카오 약관)"""
     return {
@@ -69,7 +78,7 @@ def _place(d: dict) -> dict:
         "lat": float(d["y"]), "lng": float(d["x"]),
         "전화": d.get("phone") or None,
         "주소": d.get("road_address_name") or d.get("address_name") or None,
-        "링크": d.get("place_url") or None,          # 카카오맵 장소 페이지
+        "링크": _naver_search_link(d["place_name"], d.get("address_name")),   # 네이버 지도 검색 (지번 주소가 동 이름을 담음)
     }
 
 

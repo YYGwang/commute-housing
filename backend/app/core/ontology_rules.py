@@ -50,3 +50,7 @@ POI_CATEGORIES = [
     ("study_cafe", "독서실·스터디카페", "소", "독서실/스터디 카페"),
 ]
 POI_PROPS = {key: f"poi{POI_RADIUS_M}_{key}" for key, *_ in POI_CATEGORIES}
+
+# R15 가장 가까운 가게: 건물에서 업종별로 가장 가까운 가게까지 직선거리(m, 정수)를 Building에 저장한다.
+#   반경(500m) 안 개수만으로는 '0곳'과 '501m에 1곳'이 구분되지 않아서 둔다. 표기는 R8(직선 약 ○○m)을 따른다.
+POI_NEAR_PROPS = {key: f"near_{key}_m" for key, *_ in POI_CATEGORIES}

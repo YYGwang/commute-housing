@@ -19,6 +19,7 @@
 import argparse
 import json
 import os
+import re
 import sys
 import time
 import urllib.request
@@ -71,6 +72,9 @@ def main():
             continue
         full = p["adm_nm"].strip()
         sigungu, _, dong = full.rpartition(" ")        # 마지막 단어 = 행정동, 앞부분 = 시도 + 시군구
+        # 경계 파일은 '성남시분당구'처럼 붙여 쓰는데, 주소·챗봇 도구는 '성남시 분당구'로 띄어 쓴다 → 띄어쓰기로 통일
+        sigungu = re.sub(r"(\S+시)(\S+구)$", r"\1 \2", sigungu)
+        full = f"{sigungu} {dong}"
         rows.append((code, full, sigungu, dong, json.dumps(ft["geometry"])))
     print(f"[2/4] 서울·인천·경기 행정동 {len(rows):,}개 → 표에 넣기")
 
@@ -103,6 +107,8 @@ def main():
         # ── 4) 채우기 ───────────────────────────────────────────────────────────────
         # 경계선 위에 딱 걸린 점은 두 동네에 다 속할 수 있다 → DISTINCT ON 으로 한 곳만 (코드가 작은 쪽)
         where = "" if a.overwrite else "WHERE p.admin_dong_code IS NULL"
+        # Supabase 기본 statement_timeout(몇 분)에 46.7만 건 UPDATE가 걸려 취소됨 → 이 연결에서만 제한 해제
+        cur.execute("SET statement_timeout = 0")
         cur.execute(f"""
             UPDATE properties p
             SET admin_dong = m.dong, admin_dong_code = m.code, admin_sigungu = m.sigungu
@@ -113,7 +119,12 @@ def main():
                 {where}
                 ORDER BY p.id, b.code
             ) m
-            WHERE p.id = m.id""")
+            WHERE p.id = m.id
+              -- ★ 값이 실제로 바뀌는 행만 쓴다. 코드뿐 아니라 이름(동·시군구)까지 비교해야 한다.
+              --   (코드만 비교했더니 코드는 같고 이름만 카카오 표기인 8,401건이 그대로 남았음)
+              AND (p.admin_dong_code IS DISTINCT FROM m.code
+                   OR p.admin_dong    IS DISTINCT FROM m.dong
+                   OR p.admin_sigungu IS DISTINCT FROM m.sigungu)""")
         updated = cur.rowcount
         conn.commit()
         cur.execute("SELECT count(*) FROM properties WHERE admin_dong_code IS NULL")

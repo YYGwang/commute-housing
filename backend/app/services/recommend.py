@@ -13,7 +13,7 @@ AI 중개인 추천 (조건 → 거르기 → 동네로 묶기 → 근거).
 from collections import defaultdict
 from typing import Optional
 
-from app.core.ontology_rules import POI_CATEGORIES, POI_PROPS, POI_RADIUS_M
+from app.core.ontology_rules import POI_CATEGORIES, POI_NEAR_PROPS, POI_PROPS, POI_RADIUS_M
 from app.services import neighborhood_ontology
 from app.services.commute_search import route_for, search_reachable
 from app.services.money import price, won
@@ -25,10 +25,10 @@ TX_PER_BUILDING = 2
 
 
 def _poi_counts(keys: list[str]) -> dict[str, dict]:
-    """building_key들의 주변 가게 수 (그래프에서). 없는 건물은 빠진다."""
+    """building_key들의 주변 가게 수(R14)와 업종별 가장 가까운 가게 거리(R15) (그래프에서). 없는 건물은 빠진다."""
     if not keys:
         return {}
-    props = list(POI_PROPS.values())
+    props = list(POI_PROPS.values()) + list(POI_NEAR_PROPS.values())
     rows = neighborhood_ontology._run(
         "UNWIND $keys AS k MATCH (b:Building {building_key: k}) RETURN k, b {" + ", ".join(f".{p}" for p in props) + "} AS p",
         keys=keys,

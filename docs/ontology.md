@@ -33,8 +33,9 @@
 | `Line` | 철도 노선 | `name` (예: "서울2호선", "경의중앙선") | — | GTFS `route_short_name` | 24개 (코레일·경전철·GTX-A 포함) |
 | `BusStop` **(신규)** | 버스정류장 | `stop_id` (GTFS) | `name`, `lat`, `lng`, `location` | GTFS 버스 정류장 (서울·경기·인천) | 57,547개 |
 | `BusRoute` **(신규)** | 버스 노선 (방향별일 수 있음) | `route_id` (GTFS) | `number` (예: "5511"), `region`, `long_name` | GTFS 버스 노선 | 4,195개 |
-| `Building` | 같은 좌표에 있는 건물 하나 | `building_key` ("위도,경도") | `lat`, `lng`, `location`, `address`, `sigungu`, `house_type`, `build_year`, `slope_pct`, `slope_label`, `poi500_*` (주변 업종별 가게 수 18종, R14) | Postgres `properties` (같은 좌표 묶음) | 서울 25개 구 + 인접 경기 19개 시·구, 46,162개 (500m 안 카페 0곳인 건물 145개, 가장 많은 건물 301곳) |
+| `Building` | 같은 좌표에 있는 건물 하나 | `building_key` ("위도,경도") | `lat`, `lng`, `location`, `address`, `sigungu`, `house_type`, `build_year`, `slope_pct`, `slope_label`, `poi500_*` (주변 업종별 가게 수 18종, R14), `near_*_m` (업종별 가장 가까운 가게까지 직선거리, R15) | Postgres `properties` (같은 좌표 묶음) | 서울 25개 구 + 인접 경기 19개 시·구, 46,162개 (500m 안 카페 0곳인 건물 145개, 가장 많은 건물 301곳) |
 | `Transaction` | 실거래 1건 (바뀌지 않는 과거 기록) | `transaction_id` (= Postgres `properties.id`) | `deal_date`, `contract_type`, `deposit_man_won`, `monthly_rent_man_won`, `area_m2`, `floor` | Postgres `properties` | 91,006건 |
+| `TradeArea` **(신규)** | 주요 상권 (영역) | `trar_no` (상권번호) | `name` (예: "풍무역2번 출구"), `sido`, `sigungu`, `area_m2`, `shops`, `poi_<업종>` (영역 안 업종별 가게 수 18종) | 소상공인 상가(상권)정보 API 주요상권 → Postgres `trade_area` (`fetch_trade_areas.py`) | 서울 176 · 경기 281 · 인천 71 = 528곳 |
 
 `Station`에는 대표 좌표를 두지 않는다. 역까지 거리는 승강장(`Stop`) 좌표로 잰다.
 경사도(`slope_pct`, `slope_label`)는 관악구 건물에만 있다.
@@ -55,6 +56,7 @@
 | `NEAR` | `Building` → `Stop` | 건물에서 1km 안에 있는 철도 승강장 | `distance_m` (직선거리, 정수) | 116,906 (1km 안에 역이 없는 건물 6,111개) |
 | `NEAR_BUS` **(신규)** | `Building` → `BusStop` | 건물에서 300m 안에 있는 버스정류장 | `distance_m` (직선거리, 정수) | 408,080 (300m 안에 정류장이 없는 건물 1,067개) |
 | `OF` | `Transaction` → `Building` | 거래가 이루어진 건물 | — | 91,006 |
+| `NEAR_AREA` **(신규)** | `Building` → `TradeArea` | 건물에서 가장 가까운 주요 상권 1곳 | `distance_m` (영역 경계까지 직선거리, 영역 안이면 0) | 건물 수와 같음 |
 
 방향 규칙: `NEXT`는 시각표의 운행 방향대로 저장한다 (상·하행이 둘 다 있으면 양방향 두 개).
 
@@ -78,6 +80,8 @@
 | R12 | 매물-버스정류장 연결 범위 | 건물에서 **직선거리 300m 이내**의 버스정류장을 모두 `NEAR_BUS`로 잇는다 | 임시 (값 확인 필요) |
 | R13 | 다음 역 | "다음 역"은 일반 열차 기준(`NEXT.express = false`)이다. 급행은 사용자가 급행을 물을 때만 쓴다. 급행 여부는 GTFS 노선 이름에 "급행"이 있는지로 정한다 | 확정 |
 | R14 | 주변 시설 수 | 건물에서 **직선거리 500m 안**의 업종별 가게 수를 `Building.poi500_<업종>`에 저장한다. 업종 18종은 `ontology_rules.py`의 `POI_CATEGORIES` 한 곳에서 정한다. 한 가게가 여러 업종에 들어갈 수 있다 (치과는 `dental`이면서 `clinic`). 경계 건물을 위해 인천 가게도 센다 | 확정 |
+| R15 | 가장 가까운 가게 | 건물에서 업종별로 **가장 가까운 가게까지 직선거리(m, 정수)**를 `Building.near_<업종>_m`에 저장한다. 반경 안 개수(R14)만으로는 "0곳"과 "501m에 1곳"이 구분되지 않아서 둔다. 그 업종 가게가 없으면 -1. 표기는 R8을 따른다 | 확정 (2026-12) |
+| R16 | 가장 가까운 상권 | 건물마다 **가장 가까운 주요 상권 1곳**을 `NEAR_AREA`로 잇는다. 거리는 상권 영역 경계까지 직선거리(영역 안이면 0). 상권의 업종 구성(`poi_<업종>`)은 영역 안에 든 상가정보 가게를 센 값이다. 점수에는 쓰지 않고 정보로만 보여 준다 | 확정 (2026-12) |
 
 규칙의 숫자(500m, 1km, 300m, 5%/15%, 75m/분)는 `backend/app/core/ontology_rules.py` 한 곳에 두고, 적재 스크립트와 챗봇 도구가 같은 값을 쓰게 한다.
 
