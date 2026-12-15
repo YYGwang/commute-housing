@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { commuteSearch } from './api/search'
+import { commuteSearch, fetchDongItems } from './api/search'
 import Header from './components/Header'
 import Hero from './components/Hero'
 import PropertyList from './components/PropertyList'
@@ -59,6 +59,28 @@ export default function App() {
     }
     return refreshing.current
   }
+  // 펼쳐서(또는 지도 원을 눌러) 받은 거래를 매물 목록에 합친다 → 지도에 점, 누르면 상세
+  const addItems = items => setState(prev => {
+    const have = new Set(prev.properties.map(p => p.id))
+    const add = items.filter(p => !have.has(p.id))
+    return add.length ? { ...prev, properties: [...prev.properties, ...add] } : prev
+  })
+  // 지도의 동 원을 누르면: 그 동 범위로 줌인 + 통근 가까운 순 200건을 받아 점으로 (검색이 만료됐으면 다시 검색)
+  async function openArea(d) {
+    update({ focusedGroup: { key: Date.now(), points: d.범위 } })
+    try {
+      let r
+      try {
+        r = await fetchDongItems({ searchId: state.searchId, dongCode: d.동_코드, limit: 200 })
+      } catch (e) {
+        if (e.status !== 410 || !state.lastQuery) throw e
+        r = await fetchDongItems({ searchId: await refreshSearch(), dongCode: d.동_코드, limit: 200 })
+      }
+      addItems(r.items)
+    } catch (e) {
+      update({ error: e.message })
+    }
+  }
   // 로고 → 첫 화면: 검색 결과·선택·목록을 모두 처음 상태로 (지도는 검색 전엔 안 보이므로 같이 사라짐)
   const goHome = () => { setState(initialState); setListOpen(false); setHomeKey(k => k + 1) }
 
@@ -82,6 +104,7 @@ export default function App() {
                 }}
                 panelOpen={panelOpen}
                 onSelect={select}
+                onAreaClick={openArea}
               />
             </div>
 
@@ -113,11 +136,7 @@ export default function App() {
                   onFocus={select}
                   onFocusGroup={points => update({ focusedGroup: { key: Date.now(), points } })}
                   // 동을 펼쳐 받은 거래를 매물 목록에 합친다 → 지도에 점이 찍히고, 눌렀을 때 상세가 열린다
-                  onItems={items => setState(prev => {
-                    const have = new Set(prev.properties.map(p => p.id))
-                    const add = items.filter(p => !have.has(p.id))
-                    return add.length ? { ...prev, properties: [...prev.properties, ...add] } : prev
-                  })}
+                  onItems={addItems}
                   departure={state.departure}
                   searchMethod={state.searchMethod}
                 />

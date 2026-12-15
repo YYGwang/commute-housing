@@ -773,3 +773,17 @@ input[type=range] { width: 100%; accent-color: var(--ink); }
   font: inherit; font-size: 13px; color: var(--ink); cursor: pointer;
 }
 .area-more-btn:hover { background: var(--lime-soft, #EEF8D2); }
+
+/* 지도: 동별 묶음 원 (멀리 볼 때). 라임 채움 + 숯색 글자, 누르면 그 동으로 줌인 */
+.area-bubble {
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(184, 230, 46, 0.92); border: 2px solid var(--ink); border-radius: 50%;
+  color: var(--ink); font-size: 11px; font-weight: 800; letter-spacing: -0.3px;
+  box-shadow: 0 1px 4px rgba(31, 35, 32, 0.25); cursor: pointer;
+}
+.area-bubble:hover { background: var(--lime); z-index: 1000 !important; }
+.area-bubble span { display: flex; flex-direction: column; align-items: center; line-height: 1.1; }
+.area-bubble.sgg small { font-size: 10px; font-weight: 700; }
+/* 가까이 볼 때: 거래 점을 받은 동의 원은 숨기고, 아직 점이 없는 동만 반투명 원으로 ('여기도 n건 있음') */
+.zoom-close .area-bubble.loaded { display: none; }
+.zoom-close .area-bubble { opacity: 0.75; }
