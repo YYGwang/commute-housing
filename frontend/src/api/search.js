@@ -25,7 +25,7 @@ export async function fetchDongItems({ searchId, dongCode, offset = 0, limit = 5
   const p = new URLSearchParams({ search_id: searchId, dong_code: dongCode, offset, limit })
   const res  = await fetch(`${BASE}/search/reachable-area/dong?${p}`)
   const data = await res.json()
-  if (!res.ok) throw new Error(data.detail ?? '목록 오류')
+  if (!res.ok) throw Object.assign(new Error(data.detail ?? '목록 오류'), { status: res.status })   // 410 = 검색 만료
   return data
 }
 

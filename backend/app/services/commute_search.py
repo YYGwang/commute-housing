@@ -8,6 +8,7 @@
 통근 시간(commute_min) = 집에서 출발 ~ 도착지 도착까지 실제 이동 소요시간 (걷기·기다림·환승·탑승 포함).
 계산 기준 시각은 도착 09:00 고정(화면에서 받지 않음). 출발 시각 필터는 나중에 프로필 검색으로.
 """
+import time
 import uuid
 from typing import Optional
 
@@ -117,19 +118,34 @@ async def search_reachable(
 ) -> dict:
     """extra: 추가 필터 (모두 선택) — house_type('다세대'|'연립'), min_area/max_area(㎡), min_build_year,
     min_floor(층), deal_months(데이터의 가장 최근 계약일 기준 최근 N개월)"""
+    # 단계별 걸린 시간(ms) — 응답의 timing 으로 돌려준다 (느린 단계를 숫자로 찾으려고)
+    timing, t = {}, time.perf_counter()
+
+    def lap(name):
+        nonlocal t
+        now = time.perf_counter()
+        timing[name] = round((now - t) * 1000)
+        t = now
+
     coords = await geocode_address(address)
     dest_lat, dest_lon = coords["y"], coords["x"]
     deadline = parse_hhmm(arrive_by)
+    lap("주소")
 
     res = _departures(dest_lat, dest_lon, deadline, METHOD_TO_MODES.get(search_method, "all"))
+    lap("통근_계산")
     geojson = transit_router.reachable_area_geojson(res, search_time)
+    lap("영역_지도")
 
     # 전체를 받아서(limit 없이) ① 동네 요약 ② 동별 목록 보관 ③ 가까운 limit 건만 응답
-    total, hits = await _properties_within(res, search_time, contract_type, max_deposit, max_monthly_rent, 10**7, extra or {},
-                                           bbox=_bbox(geojson))
-    properties = hits[:limit]
+    # ★ 2026-12 속도: 가벼운 칸만 받고(_light_within), 화면에 보낼 limit 건만 나중에 전체 칸(_full_rows). 측정은 _light_within 설명
+    total, hits = await _light_within(res, search_time, contract_type, max_deposit, max_monthly_rent, extra or {},
+                                      _bbox(geojson), timing)
+    t = time.perf_counter()
+    properties = await _full_rows(hits[:limit])
     areas, by_dong = _area_summary(hits)
     search_id = _remember_search(by_dong)
+    lap("동네_요약")
 
     return {
         "query": {
@@ -149,6 +165,7 @@ async def search_reachable(
         "properties": {"total": total, "returned": len(properties), "items": properties},   # total = 조건에 맞는 전체, items는 limit까지
         "search_id": search_id,    # 동별 목록을 더 받을 때 쓰는 번호 (GET /search/reachable-area/dong)
         "areas": areas,            # 조건에 맞는 '전체' 거래의 시군구 → 행정동 요약 (목록의 동네 목록)
+        "timing": timing,          # 단계별 ms (주소 · 통근_계산 · 영역_지도 · DB_조회(+DB_행_수) · 매물_통근 · 동네_요약)
     }
 
 
@@ -227,6 +244,56 @@ async def dong_items(search_id: str, dong_code: str, offset: int = 0, limit: int
     return {"동_코드": dong_code, "전체": int(len(ids)), "items": items, "다음_offset": nxt if nxt < len(ids) else None}
 
 
+# 통근 계산·동네 요약에 필요한 칸만 (전체 거래를 받을 때 전송량을 줄이려고)
+# 통근 계산·동네 요약에 필요한 칸만 (전체 거래를 받을 때 전송량을 줄이려고)
+LIGHT_COLUMNS = """id, lat, lng, deal_date::text AS deal_date,
+               admin_dong, admin_dong_code, admin_sigungu, dong, sigungu"""
+
+
+async def _light_within(res, search_time, contract_type, max_deposit, max_monthly_rent, extra, bbox, timing) -> tuple[int, list[dict]]:
+    """통근 검색용: 필터에 맞는 거래를 가벼운 칸(9칸)만 받아 통근 시간 안의 거래만. 화면에 보낼 거래는 나중에 _full_rows.
+    ★ 2026-12 속도 측정 (판교 30분, 사각 범위 안 약 20만 행):
+      - 17칸 전부: 앱에서 9초 / 9칸만: 4~5초 (DB 실행 자체는 0.6초, 나머지는 전송·변환)
+      - 건물 단위로 묶어 받기(GROUP BY + array_agg)도 시험 → DB 정렬이 디스크로 넘치고(1.6초) 배열 변환이 느려 9초로 더 느림 → 안 씀
+      - '도달 칸 안만 DB에서 거르기'는 2초지만 넓은 검색에서 최대 0.03%가 빠져 안 씀"""
+    t0 = time.perf_counter()
+    where, params = _where(contract_type, max_deposit, max_monthly_rent, extra, bbox)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        rows = [dict(r) for r in await conn.fetch(f"SELECT {LIGHT_COLUMNS} FROM properties WHERE {where}", *params)]
+    t1 = time.perf_counter()
+    timing["DB_조회"] = round((t1 - t0) * 1000)
+    timing["DB_행_수"] = len(rows)
+    if not rows:
+        return 0, []
+
+    coords = sorted({(float(r["lat"]), float(r["lng"])) for r in rows})   # 같은 좌표(같은 건물)는 한 번만 계산
+    minutes = transit_router.commute_minutes(res, np.array([c[0] for c in coords]), np.array([c[1] for c in coords]), search_time)
+    by_coord = {c: m for c, m in zip(coords, minutes) if not np.isnan(m)}
+    hits = []
+    for r in rows:
+        m = by_coord.get((float(r["lat"]), float(r["lng"])))
+        if m is not None:
+            r["commute_min"] = int(np.ceil(m))
+            hits.append(r)
+    hits.sort(key=lambda r: r["deal_date"] or "", reverse=True)    # 통근 짧은 순, 같으면 최근 거래 순
+    hits.sort(key=lambda r: r["commute_min"])
+    timing["매물_통근"] = round((time.perf_counter() - t1) * 1000)
+    return len(hits), hits
+
+
+async def _full_rows(hits: list[dict]) -> list[dict]:
+    """좁은 칸으로 받은 거래 → 화면에 보낼 전체 칸 (순서·통근 분 유지)"""
+    if not hits:
+        return []
+    ids = [h["id"] for h in hits]
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(f"SELECT {ITEM_COLUMNS} FROM properties WHERE id = ANY($1::int[])", ids)
+    by_id = {r["id"]: dict(r) for r in rows}
+    return [{**by_id[h["id"]], "commute_min": h["commute_min"]} for h in hits if h["id"] in by_id]
+
+
 # 목록·지도에 보내는 거래 칸 (통근 검색과 동별 목록이 같은 모양을 쓰도록 한 곳에서)
 ITEM_COLUMNS = """id, sigungu, dong, jibun, full_address, floor, area_m2,
                deposit_man_won, monthly_rent_man_won, contract_type,
@@ -258,7 +325,8 @@ def _bbox(geojson: dict):
             float(max(xs)) + BBOX_PAD_DEG, float(max(ys)) + BBOX_PAD_DEG)
 
 
-async def _properties_within(res, search_time, contract_type, max_deposit, max_monthly_rent, limit, extra=None, bbox=None):
+def _where(contract_type, max_deposit, max_monthly_rent, extra, bbox) -> tuple[str, list]:
+    """검색 필터 → (WHERE 절, 파라미터). 거래 단위 조회와 건물 단위 조회가 같은 필터를 쓰도록 한 곳에서"""
     extra = extra or {}
     conditions = ["lat IS NOT NULL", "lng IS NOT NULL"]
     params: list = []
@@ -292,12 +360,13 @@ async def _properties_within(res, search_time, contract_type, max_deposit, max_m
         add("floor::int >= ${}", int(extra["min_floor"]))                # 반지하는 -1, -2
     if extra.get("deal_months"):
         add("deal_date >= (SELECT max(deal_date) FROM properties) - make_interval(months => ${})", int(extra["deal_months"]))
+    return " AND ".join(conditions), params
 
-    query = f"""
-        SELECT {ITEM_COLUMNS}
-        FROM properties
-        WHERE {' AND '.join(conditions)}
-    """
+
+async def _properties_within(res, search_time, contract_type, max_deposit, max_monthly_rent, limit, extra=None, bbox=None):
+    """거래 단위로 전체 칸을 받아 통근 시간 안의 거래만 (관리자 추천이 씀 — 최근 거래 3건 등 모든 칸이 필요)"""
+    where, params = _where(contract_type, max_deposit, max_monthly_rent, extra, bbox)
+    query = f"SELECT {ITEM_COLUMNS} FROM properties WHERE {where}"
     pool = await get_pool()
     async with pool.acquire() as conn:
         rows = [dict(r) for r in await conn.fetch(query, *params)]

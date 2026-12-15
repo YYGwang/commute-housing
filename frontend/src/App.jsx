@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { commuteSearch } from './api/search'
 import Header from './components/Header'
 import Hero from './components/Hero'
 import PropertyList from './components/PropertyList'
@@ -25,6 +26,7 @@ const initialState = {
   focusedGroup: null,
   areas: null,          // 통근 검색: 조건에 맞는 전체 거래의 시군구 → 행정동 요약
   searchId: null,       // 동별 거래를 더 받을 때 쓰는 검색 번호
+  lastQuery: null,      // 마지막 통근 검색 조건 (검색 만료 시 다시 검색)
 }
 
 export default function App() {
@@ -46,6 +48,17 @@ export default function App() {
 
   const select = id => update({ focusedId: id, tab: 'commute', selectedRoute: null })
   const closeDetail = () => update({ focusedId: null, selectedRoute: null })
+  // 서버가 다시 켜져 보관한 검색이 사라지면(410) 같은 조건으로 조용히 다시 검색해 새 번호를 받는다.
+  // 동 여러 개가 동시에 410을 받아도 다시 검색은 한 번만 (진행 중인 약속을 같이 기다림)
+  const refreshing = useRef(null)
+  const refreshSearch = () => {
+    if (!refreshing.current) {
+      refreshing.current = commuteSearch(state.lastQuery)
+        .then(r => { update({ searchId: r.search_id, areas: r.areas }); return r.search_id })
+        .finally(() => { refreshing.current = null })
+    }
+    return refreshing.current
+  }
   // 로고 → 첫 화면: 검색 결과·선택·목록을 모두 처음 상태로 (지도는 검색 전엔 안 보이므로 같이 사라짐)
   const goHome = () => { setState(initialState); setListOpen(false); setHomeKey(k => k + 1) }
 
@@ -96,6 +109,7 @@ export default function App() {
                   mode={state.mode}
                   areas={state.areas}
                   searchId={state.searchId}
+                  onExpired={state.lastQuery ? refreshSearch : null}
                   onFocus={select}
                   onFocusGroup={points => update({ focusedGroup: { key: Date.now(), points } })}
                   // 동을 펼쳐 받은 거래를 매물 목록에 합친다 → 지도에 점이 찍히고, 눌렀을 때 상세가 열린다

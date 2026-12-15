@@ -60,7 +60,7 @@ export default function CommuteTab({ state, update }) {
     update({ loading: true, error: '', summary: '검색 중...', mode: 'commute' })
 
     try {
-      const result = await commuteSearch({
+      const query = {
         address: address.trim(),
         searchTime,
         searchMethod,
@@ -68,12 +68,14 @@ export default function CommuteTab({ state, update }) {
         maxDeposit:   maxDeposit || undefined,
         maxMonthly:   maxMonthly || undefined,
         extra: Object.assign({}, ...EXTRA_FILTERS.map(f => f.options[picked[f.key] ?? 0][2])),
-      })
+      }
+      const result = await commuteSearch(query)
       update({
         loading:    false,
         properties: result.properties.items,
         areas:      result.areas,       // 전체 거래의 시군구 → 행정동 요약 (목록)
         searchId:   result.search_id,   // 동을 펼칠 때 그 동 거래를 받아오는 번호
+        lastQuery:  query,              // 검색이 만료(410)되면 같은 조건으로 다시 검색할 때 씀
         total:      result.properties.total,   // 조건에 맞는 전체 건수 (목록에는 가까운 순 일부만 옴)
         geojson:    result.geojson,
         departure:  result.departure,

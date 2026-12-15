@@ -173,7 +173,7 @@ function SigunguGroup({ sigungu, items, dongGroups, mode, onFocus, onFocusGroup,
 }
 
 /** 동네 요약의 동 한 줄. 펼치면 그 동 거래를 서버에서 50건씩 받아온다 (통근 짧은 순) */
-function AreaDong({ d, searchId, mode, onFocus, onFocusGroup, onItems }) {
+function AreaDong({ d, searchId, mode, onFocus, onFocusGroup, onItems, onExpired }) {
   const [open, setOpen] = useState(false)
   const [items, setItems] = useState([])
   const [next, setNext] = useState(0)          // 다음에 받을 위치. null = 다 받음
@@ -185,7 +185,15 @@ function AreaDong({ d, searchId, mode, onFocus, onFocusGroup, onItems }) {
     if (next == null || loading) return
     setLoading(true); setErr('')
     try {
-      const r = await fetchDongItems({ searchId, dongCode: d.동_코드, offset: next })
+      let r
+      try {
+        r = await fetchDongItems({ searchId, dongCode: d.동_코드, offset: next })
+      } catch (e) {
+        if (e.status !== 410 || !onExpired) throw e
+        // 검색 만료(서버 재시작) → 같은 조건으로 다시 검색해 새 번호로 한 번 더
+        const sid = await onExpired()
+        r = await fetchDongItems({ searchId: sid, dongCode: d.동_코드, offset: next })
+      }
       setItems(prev => [...prev, ...r.items])
       setNext(r.다음_offset)
       onItems?.(r.items)                     // 지도 점·상세 패널에서 쓸 수 있게 앱 목록에 합침
@@ -226,7 +234,7 @@ function AreaDong({ d, searchId, mode, onFocus, onFocusGroup, onItems }) {
   )
 }
 
-function AreaSigungu({ s, searchId, mode, onFocus, onFocusGroup, onItems }) {
+function AreaSigungu({ s, searchId, mode, onFocus, onFocusGroup, onItems, onExpired }) {
   const [open, setOpen] = useState(false)
   function toggle() {
     setOpen(o => !o)
@@ -243,7 +251,7 @@ function AreaSigungu({ s, searchId, mode, onFocus, onFocusGroup, onItems }) {
         <div className="sigungu-group-body">
           {s.동.map(d => (
             <AreaDong key={d.동_코드} d={d} searchId={searchId} mode={mode}
-              onFocus={onFocus} onFocusGroup={onFocusGroup} onItems={onItems} />
+              onFocus={onFocus} onFocusGroup={onFocusGroup} onItems={onItems} onExpired={onExpired} />
           ))}
         </div>
       )}
@@ -251,7 +259,7 @@ function AreaSigungu({ s, searchId, mode, onFocus, onFocusGroup, onItems }) {
   )
 }
 
-export default function PropertyList({ properties, total, mode, onFocus, onFocusGroup, departure, searchMethod, areas, searchId, onItems }) {
+export default function PropertyList({ properties, total, mode, onFocus, onFocusGroup, departure, searchMethod, areas, searchId, onItems, onExpired }) {
   const groups = useMemo(
     () => (mode === 'commute' ? groupBySigunguThenDong(properties) : null),
     [properties, mode]
@@ -284,7 +292,7 @@ export default function PropertyList({ properties, total, mode, onFocus, onFocus
         </div>
         {areas.map(s => (
           <AreaSigungu key={s.시군구} s={s} searchId={searchId} mode={mode}
-            onFocus={onFocus} onFocusGroup={onFocusGroup} onItems={onItems} />
+            onFocus={onFocus} onFocusGroup={onFocusGroup} onItems={onItems} onExpired={onExpired} />
         ))}
       </div>
     )
