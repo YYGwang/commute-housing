@@ -65,7 +65,7 @@ backend/
 frontend/src/
   components/         지도, 검색, 매물 상세, AI 상담
   admin/              관리자 화면 (질문지, 단계별 점검, Top 10)
-docs/                 설계 문서 (온톨로지, 계획, 학습 노트)
+docs/                 설계 문서 (데이터 구조 ERD.md, API 명세 API.md, 온톨로지, 계획, 학습 노트)
 tools/r5/             R5 비교 검증 도구
 ```
 
