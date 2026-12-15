@@ -65,7 +65,11 @@ def _naver_search_link(name: str, address: str | None) -> str:
     """네이버 지도 검색 링크. 평점·리뷰는 사용자가 네이버에서 직접 본다 (우리는 저장·표시하지 않음).
     같은 이름 지점이 여러 곳일 수 있어 '시군구 + 동'까지 붙인다 (도로명·번지는 빼야 검색이 잘 됨).
     ※ 네이버가 공식 보장하는 주소 형식은 아니라, 바뀌면 이 함수만 고치면 된다."""
-    area = " ".join((address or "").split()[1:3])          # "서울 관악구 신림동 123" → "관악구 신림동"
+    # 동·읍·면 이름과 그 앞 단어(구·시)를 붙인다. 경기도는 '시 + 구'가 있어 자리 번호로 자르면 동이 빠짐
+    #   "서울 관악구 신림동 123" → "관악구 신림동" / "경기 성남시 분당구 금곡동 1" → "분당구 금곡동"
+    words = (address or "").split()
+    i = next((k for k in range(1, len(words)) if words[k].endswith(("동", "읍", "면", "가", "리"))), None)
+    area = " ".join(words[max(i - 1, 1):i + 1]) if i else " ".join(words[1:3])
     return "https://map.naver.com/p/search/" + quote(f"{area} {name}".strip())
 
 

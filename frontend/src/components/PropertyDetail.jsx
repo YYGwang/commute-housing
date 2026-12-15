@@ -59,17 +59,18 @@ const PLACE_ORDER =['편의점', '음식점', '카페', '지하철역', '대형�
 const subCategory = c => (c ?? '').split('>').map(s => s.trim()).filter(Boolean).slice(1).join(' › ')
 
 /**
- * 주변 가게 (카카오 실시간 — 저장하지 않음). 업종에 커서를 올리면 지도에 그 업종 가게가 점으로 뜨고,
- * 누르면 목록이 펼쳐진다. 가게 이름에 커서를 올리면 지도에서 그 가게가 강조된다.
+ * 주변 상권 (카카오 실시간 — 저장하지 않음). 업종에 커서를 올리면 지도에 그 업종 가게가 점으로 뜨고,
+ * 누르면 목록이 펼쳐지며 지도가 반경 500m에 맞춰진다. 가게 이름에 커서를 올리면 지도에서 그 가게가 강조된다.
  */
 function PlacesSection({ data, onShow, onHover }) {
   const [pinned, setPinned] = useState(null)       // 눌러서 펼친 업종
   const [cuisine, setCuisine] = useState(null)     // 음식점 세부 분류
   const cats = PLACE_ORDER.filter(k => data[k] && !data[k].error)
-  if (!cats.length) return <p className="detail-muted">주변 가게 정보를 불러오지 못했어요</p>
+  if (!cats.length) return <p className="detail-muted">주변 상권 정보를 불러오지 못했어요</p>
 
   const placesOf = k => (k === '음식점' && cuisine ? data[k].세부분류?.[cuisine] ?? [] : data[k].장소)
-  const show = k => onShow(k ? { label: k, places: placesOf(k) } : null)
+  // fit: true = 지도를 반경 원에 맞춤 (눌렀을 때만. 커서만 올렸을 때 지도가 움직이면 어지러움)
+  const show = (k, fit = false) => onShow(k ? { label: k, places: placesOf(k), fit } : null)
 
   return (
     <div className="places" onMouseLeave={() => show(pinned)}>
@@ -81,7 +82,7 @@ function PlacesSection({ data, onShow, onHover }) {
             <button
               type="button" className={`place-cat-btn ${open ? 'active' : ''}`} aria-expanded={open}
               onMouseEnter={() => show(k)}
-              onClick={() => { const next = open ? null : k; setPinned(next); setCuisine(null); show(next) }}
+              onClick={() => { const next = open ? null : k; setPinned(next); setCuisine(null); show(next, true) }}
             >
               <span>{k}</span>
               <span><b>{c.개수.toLocaleString()}곳</b> <span aria-hidden="true">{open ? '▾' : '▸'}</span></span>
@@ -119,7 +120,7 @@ function PlacesSection({ data, onShow, onHover }) {
           </div>
         )
       })}
-      <p className="detail-muted place-note">카카오 실시간 정보예요. 업종에 커서를 올리면 지도에 표시되고, 가게 평점은 네이버 지도에서 볼 수 있어요.</p>
+      <p className="detail-muted place-note">카카오 실시간 정보예요. 업종에 커서를 올리거나 누르면 지도에 가게 위치가 표시되고, 가게 평점은 네이버 지도에서 볼 수 있어요.</p>
     </div>
   )
 }
@@ -133,7 +134,7 @@ export default function PropertyDetail({ property: p, mode, departure, searchMet
 
   function pick(i) {
     setSel(i)
-    onRoute?.(options[i].경로)
+    onRoute?.(options[i].경로, true)      // 직접 고른 경로 → 경로 전체가 보이게
   }
 
   useEffect(() => {
@@ -145,7 +146,7 @@ export default function PropertyDetail({ property: p, mode, departure, searchMet
         .then(r => {
           if (cancelled) return
           if (!r.방법?.length) { setOptions(false); return }
-          setOptions(r.방법); onRoute?.(r.방법[0].경로)
+          setOptions(r.방법); onRoute?.(r.방법[0].경로, false)   // 처음엔 매물 주변에 머무름 (지도를 경로로 옮기지 않음)
         })
         .catch(() => { if (!cancelled) setOptions(false) })
     }
@@ -198,9 +199,9 @@ export default function PropertyDetail({ property: p, mode, departure, searchMet
         )}
 
         <section className="detail-section">
-          <h3>주변 가게 <span className="detail-muted">· 반경 {amenities?.반경_m ?? 500}m</span></h3>
-          {amenities === null && <p className="detail-muted">주변 가게 불러오는 중...</p>}
-          {amenities === false && <p className="detail-error">주변 가게를 불러오지 못했어요</p>}
+          <h3>주변 상권 <span className="detail-muted">· 반경 {amenities?.반경_m ?? 500}m</span></h3>
+          {amenities === null && <p className="detail-muted">주변 상권 불러오는 중...</p>}
+          {amenities === false && <p className="detail-error">주변 상권을 불러오지 못했어요</p>}
           {amenities && <PlacesSection data={amenities.상권_정보} onShow={v => onPlaces?.(v)} onHover={v => onHoverPlace?.(v)} />}
         </section>
       </div>

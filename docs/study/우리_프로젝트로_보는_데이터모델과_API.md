@@ -126,7 +126,7 @@ API 설계 = **"화면(프론트)이 서버에 무엇을, 어떤 형식으로 �
 app = FastAPI(title="Commute Housing API", version="0.2.0", lifespan=lifespan)
 
 app.include_router(search_router)      # /search/...   통근 검색
-app.include_router(route_router)       # /search/route 경로
+app.include_router(route_router)       # /search/route_options 가는 방법 여러 개
 app.include_router(chat_router)        # /chat         AI 상담
 app.include_router(amenities_router)   # /amenities    주변 가게
 ...

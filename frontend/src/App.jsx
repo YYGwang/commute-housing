@@ -19,14 +19,18 @@ const initialState = {
   error: '',
   focusedId: null,      // 선택한 매물 → 왼쪽 상세 패널
   selectedRoute: null,  // 선택한 매물의 통근 경로 (상세 패널이 받아와서 지도에 선으로 그림)
-  places: null,         // 상세 패널에서 고른 업종의 주변 가게 { label, places } (카카오 실시간)
+  fitRoute: false,      // true = 경로 전체가 보이게 지도를 맞춤 (가는 방법을 직접 골랐을 때만)
+  places: null,         // 상세 패널에서 고른 업종의 주변 상권 { label, places, fit } (카카오 실시간)
   hoverPlace: null,     // 커서를 올린 가게 → 지도에서 강조
   focusedGroup: null,
+  areas: null,          // 통근 검색: 조건에 맞는 전체 거래의 시군구 → 행정동 요약
+  searchId: null,       // 동별 거래를 더 받을 때 쓰는 검색 번호
 }
 
 export default function App() {
   const [state, setState] = useState(initialState)
   const [listOpen, setListOpen] = useState(false)
+  const [homeKey, setHomeKey] = useState(0)   // 로고를 누를 때마다 바뀜 → 검색창(Hero)을 새로 만들어 입력·대화도 비움
 
   // 상태 일부만 업데이트하는 헬퍼
   const update = (patch) => setState(prev => ({ ...prev, ...patch }))
@@ -42,14 +46,16 @@ export default function App() {
 
   const select = id => update({ focusedId: id, tab: 'commute', selectedRoute: null })
   const closeDetail = () => update({ focusedId: null, selectedRoute: null })
+  // 로고 → 첫 화면: 검색 결과·선택·목록을 모두 처음 상태로 (지도는 검색 전엔 안 보이므로 같이 사라짐)
+  const goHome = () => { setState(initialState); setListOpen(false); setHomeKey(k => k + 1) }
 
   // 검색 전: 첫 화면(직방식) / 검색 후: 화면 전체 지도 + 왼쪽 위 검색·필터 (네이버 부동산식)
   // Hero는 두 화면에서 같은 자리에 두어 입력값·대화 내용이 유지되게 한다
   return (
     <>
-      <Header />
+      <Header onHome={goHome} />
       <div className={hasSearched ? 'map-page' : 'landing'}>
-        <Hero state={state} update={update} overlay={hasSearched} />
+        <Hero key={homeKey} state={state} update={update} overlay={hasSearched} />
 
         {hasSearched && (
           <>
@@ -75,7 +81,7 @@ export default function App() {
                   searchMethod={state.searchMethod}
                   onBack={() => { closeDetail(); setListOpen(true) }}
                   onClose={() => { closeDetail(); setListOpen(false) }}
-                  onRoute={route => update({ selectedRoute: route })}
+                  onRoute={(route, fit = false) => update({ selectedRoute: route, fitRoute: fit })}
                   onPlaces={places => update({ places })}
                   onHoverPlace={hoverPlace => update({ hoverPlace })}
                 />
@@ -88,9 +94,15 @@ export default function App() {
                   properties={state.properties}
                   total={state.total}
                   mode={state.mode}
+                  areas={state.areas}
+                  searchId={state.searchId}
                   onFocus={select}
-                  onFocusGroup={items => update({
-                    focusedGroup: { key: Date.now(), points: items.map(p => [p.lat, p.lng]).filter(([lat, lng]) => lat && lng) },
+                  onFocusGroup={points => update({ focusedGroup: { key: Date.now(), points } })}
+                  // 동을 펼쳐 받은 거래를 매물 목록에 합친다 → 지도에 점이 찍히고, 눌렀을 때 상세가 열린다
+                  onItems={items => setState(prev => {
+                    const have = new Set(prev.properties.map(p => p.id))
+                    const add = items.filter(p => !have.has(p.id))
+                    return add.length ? { ...prev, properties: [...prev.properties, ...add] } : prev
                   })}
                   departure={state.departure}
                   searchMethod={state.searchMethod}

@@ -39,6 +39,7 @@ export default function ChatPanel({ state, update }) {
         update({
           mode: 'commute',
           properties: a.properties,
+          areas: null, searchId: null,   // AI 상담 결과는 받은 목록으로 묶음 (동네 요약 없음)
           total: a.total ?? null,   // 추천은 전체 건수를 같이 줌, 없으면 목록 건수로 표시
           geojson: a.geojson,
           departure: a.departure,

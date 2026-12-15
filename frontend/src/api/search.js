@@ -20,6 +20,15 @@ export async function commuteSearch({ address, searchTime, searchMethod, contrac
   return data
 }
 
+/** 통근 검색 결과 중 한 동의 거래 (통근 짧은 순). 서버가 다시 켜져 검색이 만료되면 410 */
+export async function fetchDongItems({ searchId, dongCode, offset = 0, limit = 50 }) {
+  const p = new URLSearchParams({ search_id: searchId, dong_code: dongCode, offset, limit })
+  const res  = await fetch(`${BASE}/search/reachable-area/dong?${p}`)
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.detail ?? '목록 오류')
+  return data
+}
+
 /** 가는 방법 여러 개: 가장 빠름 / 환승 적은 순 / 지하철만 / 버스만 (backend commute_search.route_options) */
 export async function fetchRouteOptions({ sx, sy, ex, ey, searchMethod = 2 }) {
   const p = new URLSearchParams({ sx, sy, ex, ey, search_method: searchMethod })

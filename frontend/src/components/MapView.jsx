@@ -11,13 +11,14 @@ const C = { ink: '#1F2320', muted: '#80867D', lime: '#B8E62E', green: '#4D7C0F' 
 const PANEL_W = 424
 const padTL = panelOpen => L.point(panelOpen ? PANEL_W + 24 : 24, 150)
 const PAD_BR = L.point(24, 90)
+const ZOOM_PROPERTY = 16   // 매물을 고르면 이 정도로 줌인 (골목·주변 가게가 보이는 수준)
 
 const stopName = s => (s ?? '').replace(/\s\d{1,2}:\d{2}(:\d{2})?$/, '')   // "강남 08:51:00" → "강남"
 // 외부(카카오) 가게 이름을 정보창 HTML에 넣기 전에 특수문자 처리
 const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]))
 
 /** 경로를 지도 선으로 (DESIGN.md 6장: 지하철 초록 / 버스 숯색 / 도보 회색 점선) + 타는 곳·내리는 곳 점 */
-function drawRoute(layer, route, map, panelOpen) {
+function drawRoute(layer, route, map, panelOpen, fit) {
   layer.clearLayers()
   ;(route?.경로 ?? []).forEach(l => {
     const pts = l.좌표 ?? []
@@ -36,9 +37,9 @@ function drawRoute(layer, route, map, panelOpen) {
       })
     }
   })
-  // 경로 전체가 패널·검색창·목록 버튼을 비켜서 화면에 들어오게
+  // 경로 전체가 패널·검색창·목록 버튼을 비켜서 화면에 들어오게 — 가는 방법을 직접 골랐을 때만 (처음엔 매물 주변에 머무름)
   const b = layer.getBounds()
-  if (map && b.isValid()) {
+  if (fit && map && b.isValid()) {
     map.fitBounds(b, { paddingTopLeft: padTL(panelOpen), paddingBottomRight: PAD_BR, maxZoom: 16 })
   }
 }
@@ -79,6 +80,9 @@ export default function MapView({ state, panelOpen = false, onSelect }) {
 
     routeLayer.current  = L.featureGroup().addTo(map)   // 매물 점보다 아래에 깔리도록 먼저 추가
     markerGroup.current = L.layerGroup().addTo(map)
+    // 주변 상권 점도 여기서 만든다. 효과(useEffect) 안에서 '없으면 만들기'로 두면 개발 모드(StrictMode)가
+    // 지도를 한 번 지웠다 다시 만들 때 옛 지도에 붙은 층을 계속 써서 점이 안 보였다 (2026-12 버그)
+    placeLayer.current  = L.featureGroup().addTo(map)
     leafletMap.current  = map
     // 지도 칸 크기가 화면 배치 뒤에 정해지므로 한 번 다시 재서 빈 타일(회색 테두리)을 없앤다
     const t = setTimeout(() => map.invalidateSize(), 0)
@@ -163,7 +167,7 @@ export default function MapView({ state, panelOpen = false, onSelect }) {
     marker.setRadius(9)
     marker.bringToFront()
     selectedRef.current = marker
-    map.setView(marker.getLatLng(), Math.max(map.getZoom(), 15), { animate: false })
+    map.setView(marker.getLatLng(), Math.max(map.getZoom(), ZOOM_PROPERTY), { animate: false })   // 매물 주변으로 줌인
     if (panelOpenRef.current) map.panBy([-PANEL_W / 2, 0], { animate: false })   // 패널 오른쪽 빈 곳 가운데로
   }, [state.focusedId])
 
@@ -172,15 +176,15 @@ export default function MapView({ state, panelOpen = false, onSelect }) {
     const layer = routeLayer.current
     if (!layer) return
     if (!state.selectedRoute) { layer.clearLayers(); return }
-    drawRoute(layer, state.selectedRoute, leafletMap.current, panelOpenRef.current)
-  }, [state.selectedRoute])
+    drawRoute(layer, state.selectedRoute, leafletMap.current, panelOpenRef.current, state.fitRoute)
+  }, [state.selectedRoute]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ── 주변 가게 (상세 패널에서 고른 업종, 카카오 실시간) — 커서를 올리면 정보, 누르면 네이버 지도 검색 ──
+  // ── 주변 상권 (상세 패널에서 고른 업종, 카카오 실시간) — 가게 위치에 점, 커서를 올리면 정보, 누르면 네이버 지도 검색 ──
   useEffect(() => {
     const map = leafletMap.current
     if (!map) return
-    if (!placeLayer.current) placeLayer.current = L.featureGroup().addTo(map)
     const layer = placeLayer.current
+    if (!layer) return
     layer.clearLayers()
     placeMarkers.current = new Map()
 
@@ -194,7 +198,7 @@ export default function MapView({ state, panelOpen = false, onSelect }) {
     list.forEach(pl => {
       if (pl.lat == null || pl.lng == null) return
       const m = L.circleMarker([pl.lat, pl.lng], {
-        radius: 5, weight: 2, color: '#fff', fillColor: C.green, fillOpacity: 1, bubblingMouseEvents: false,
+        radius: 6, weight: 2, color: '#fff', fillColor: C.green, fillOpacity: 1, bubblingMouseEvents: false,
       })
       const sub = (pl.category_name ?? '').split('>').map(s => s.trim()).filter(Boolean).slice(1).join(' › ')
       m.bindTooltip(
@@ -206,13 +210,18 @@ export default function MapView({ state, panelOpen = false, onSelect }) {
       m.addTo(layer)
       placeMarkers.current.set(pl, m)
     })
+    // 업종을 눌렀을 때: 반경 500m 원과 가게 점들이 모두 보이게 지도를 맞춤 (패널 오른쪽 빈 곳에)
+    if (state.places?.fit) {
+      // 원(L.circle)의 getBounds() 는 화면에 그려진 뒤에만 계산돼서 바로 부르면 에러 → 매물 중심에서 1km 사각형(반경 500m)으로 계산
+      map.fitBounds(sel.getLatLng().toBounds(1000), { paddingTopLeft: padTL(panelOpenRef.current), paddingBottomRight: PAD_BR, maxZoom: 17 })
+    }
   }, [state.places, state.focusedId])
 
   // ── 목록에서 가게에 커서 → 지도에서 그 가게 강조 ──
   useEffect(() => {
     placeMarkers.current?.forEach((m, pl) => {
       const on = pl === state.hoverPlace
-      m.setRadius(on ? 8 : 5)
+      m.setRadius(on ? 9 : 6)
       if (on) { m.bringToFront(); m.openTooltip() } else m.closeTooltip()
     })
   }, [state.hoverPlace])

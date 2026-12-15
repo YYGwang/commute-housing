@@ -72,6 +72,8 @@ export default function CommuteTab({ state, update }) {
       update({
         loading:    false,
         properties: result.properties.items,
+        areas:      result.areas,       // 전체 거래의 시군구 → 행정동 요약 (목록)
+        searchId:   result.search_id,   // 동을 펼칠 때 그 동 거래를 받아오는 번호
         total:      result.properties.total,   // 조건에 맞는 전체 건수 (목록에는 가까운 순 일부만 옴)
         geojson:    result.geojson,
         departure:  result.departure,

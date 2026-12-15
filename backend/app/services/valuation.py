@@ -6,6 +6,7 @@
 - get_property_eval(): 개별매물 평가형 리포트용 — 관악구 전용 (가격 예측 모델이 관악구로만 학습됨),
   대상 매물 + 같은 동/주택유형 그룹 집계 통계 + 예측치 대비 차이까지 함께 반환
 """
+import asyncio
 import os
 from typing import Optional
 
@@ -163,7 +164,10 @@ async def get_property_eval(property_id: int) -> dict:
 
     tier_label = {1: "저가", 2: "중가", 3: "고가"}.get(group["matched_tier"]) if group else None
 
-    predicted_rent = predict_rent(dict(target))
+    # ★ 예측은 동기(CPU) 코드라 그대로 부르면 서버 전체(이벤트 루프)가 그동안 멈춘다.
+    #   2026-12: 목록에서 관악구 매물 15건의 적정가를 한꺼번에 부르자 서버가 응답을 멈춤 →
+    #   별도 스레드에서 돌리고 5초 넘으면 포기 (적정가 배지만 빠지고 다른 기능은 계속 동작)
+    predicted_rent = await asyncio.wait_for(asyncio.to_thread(predict_rent, dict(target)), timeout=5)
     actual_rent = float(target["monthly_rent_man_won"])
     diff = actual_rent - predicted_rent
     diff_pct = (diff / predicted_rent * 100) if predicted_rent else 0.0

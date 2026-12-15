@@ -1,7 +1,7 @@
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Query
 from app.services.properties import semantic_search_properties
-from app.services.commute_search import search_reachable
+from app.services.commute_search import dong_items, search_reachable
 
 router = APIRouter(prefix="/search", tags=["search"])
 
@@ -46,6 +46,20 @@ async def search_reachable_area(
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"통근 검색 오류: {str(e)}")
+
+
+@router.get("/reachable-area/dong")
+async def search_reachable_dong(
+    search_id: str = Query(..., description="통근 검색 응답의 search_id"),
+    dong_code: str = Query(..., description="행정동 코드 (응답 areas 의 동_코드)"),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+):
+    """통근 검색 결과 중 한 동의 거래를 통근 짧은 순으로. 서버가 다시 켜져 검색 결과가 사라졌으면 410 (다시 검색)"""
+    data = await dong_items(search_id, dong_code, offset, limit)
+    if data is None:
+        raise HTTPException(status_code=410, detail="검색 결과가 만료됐어요. 다시 검색해 주세요.")
+    return data
 
 
 @router.get("/semantic")

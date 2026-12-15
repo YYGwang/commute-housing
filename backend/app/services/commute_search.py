@@ -8,6 +8,7 @@
 통근 시간(commute_min) = 집에서 출발 ~ 도착지 도착까지 실제 이동 소요시간 (걷기·기다림·환승·탑승 포함).
 계산 기준 시각은 도착 09:00 고정(화면에서 받지 않음). 출발 시각 필터는 나중에 프로필 검색으로.
 """
+import uuid
 from typing import Optional
 
 import numpy as np
@@ -123,8 +124,12 @@ async def search_reachable(
     res = _departures(dest_lat, dest_lon, deadline, METHOD_TO_MODES.get(search_method, "all"))
     geojson = transit_router.reachable_area_geojson(res, search_time)
 
-    total, properties = await _properties_within(res, search_time, contract_type, max_deposit, max_monthly_rent, limit, extra or {},
-                                                 bbox=_bbox(geojson))
+    # 전체를 받아서(limit 없이) ① 동네 요약 ② 동별 목록 보관 ③ 가까운 limit 건만 응답
+    total, hits = await _properties_within(res, search_time, contract_type, max_deposit, max_monthly_rent, 10**7, extra or {},
+                                           bbox=_bbox(geojson))
+    properties = hits[:limit]
+    areas, by_dong = _area_summary(hits)
+    search_id = _remember_search(by_dong)
 
     return {
         "query": {
@@ -142,8 +147,91 @@ async def search_reachable(
         "departure": {"x": dest_lon, "y": dest_lat},
         "geojson": geojson,
         "properties": {"total": total, "returned": len(properties), "items": properties},   # total = 조건에 맞는 전체, items는 limit까지
+        "search_id": search_id,    # 동별 목록을 더 받을 때 쓰는 번호 (GET /search/reachable-area/dong)
+        "areas": areas,            # 조건에 맞는 '전체' 거래의 시군구 → 행정동 요약 (목록의 동네 목록)
     }
 
+
+# ── 동네 요약 + 동별 목록 보관 ─────────────────────────────────────────────
+# ★ 왜: 응답에는 통근 짧은 순 limit(200)건만 실어서, 목록이 그 200건이 속한 동 1~2개만 보였다
+#   ("몰라서 놓치던 동네를 보여 준다"는 목적과 반대). 통근 계산은 이미 전체에 대해 하므로,
+#   전체를 동별로 '요약'해 보내고, 동을 펼칠 때 그 동 거래만 따로 받게 한다.
+_SEARCHES: dict = {}       # search_id → {동 코드: (거래 id 배열, 통근 분 배열)}  — 통근 짧은 순
+_SEARCHES_MAX = 8          # 최근 검색 8개만 (id·분만 numpy 로 보관해 한 검색에 수 MB)
+
+
+def _area_summary(hits: list[dict]) -> tuple[list[dict], dict]:
+    """전체 거래 → 시군구별 [행정동 요약] + 동별 (id, 통근 분) 목록.
+    동 요약: 건수·건물 수·최단 통근·지도 범위. 건수와 시간은 가격 통계가 아니라 원칙(평균·중앙값 금지)과 맞다.
+    순서: 최단 통근이 짧은 동부터 (건수 순이면 큰 동네만 위로 와서 '다양한 동네'라는 목적과 어긋남)"""
+    dongs, by_dong = {}, {}
+    for r in hits:                                  # hits 는 이미 통근 짧은 순 → 동별 목록도 그 순서가 유지됨
+        code = r.get("admin_dong_code") or "-"
+        lat, lng = float(r["lat"]), float(r["lng"])
+        g = dongs.get(code)
+        if g is None:
+            g = dongs[code] = {"동_코드": code, "동": r.get("admin_dong") or r.get("dong") or "동 정보 없음",
+                               "시군구": r.get("admin_sigungu") or r.get("sigungu") or "시군구 정보 없음",
+                               "건수": 0, "_bld": set(), "최단_통근_분": r["commute_min"],
+                               "범위": [[lat, lng], [lat, lng]]}
+            by_dong[code] = ([], [])
+        g["건수"] += 1
+        g["_bld"].add((lat, lng))
+        lo, hi = g["범위"]
+        lo[0], lo[1], hi[0], hi[1] = min(lo[0], lat), min(lo[1], lng), max(hi[0], lat), max(hi[1], lng)
+        by_dong[code][0].append(r["id"])
+        by_dong[code][1].append(r["commute_min"])
+
+    sgg = {}
+    for g in dongs.values():
+        g["건물_수"] = len(g.pop("_bld"))
+        s = sgg.setdefault(g["시군구"], {"시군구": g["시군구"], "건수": 0, "최단_통근_분": g["최단_통근_분"], "동": []})
+        s["건수"] += g["건수"]
+        s["최단_통근_분"] = min(s["최단_통근_분"], g["최단_통근_분"])
+        s["동"].append(g)
+    for s in sgg.values():
+        s["동"].sort(key=lambda g: (g["최단_통근_분"], -g["건수"]))
+        s["동_수"] = len(s["동"])
+    areas = sorted(sgg.values(), key=lambda s: (s["최단_통근_분"], -s["건수"]))
+    packed = {c: (np.asarray(ids, dtype=np.int64), np.asarray(mins, dtype=np.int16)) for c, (ids, mins) in by_dong.items()}
+    return areas, packed
+
+
+def _remember_search(by_dong: dict) -> str:
+    sid = uuid.uuid4().hex[:12]
+    if len(_SEARCHES) >= _SEARCHES_MAX:
+        _SEARCHES.pop(next(iter(_SEARCHES)))        # 가장 오래된 검색부터 버림
+    _SEARCHES[sid] = by_dong
+    return sid
+
+
+async def dong_items(search_id: str, dong_code: str, offset: int = 0, limit: int = 50) -> Optional[dict]:
+    """보관한 검색에서 한 동의 거래를 통근 짧은 순으로 offset 부터 limit 건. 검색이 없으면 None (→ 410)"""
+    by_dong = _SEARCHES.get(search_id)
+    if by_dong is None:
+        return None
+    ids, mins = by_dong.get(dong_code, (np.array([], dtype=np.int64), np.array([], dtype=np.int16)))
+    part_ids = [int(x) for x in ids[offset:offset + limit]]
+    minute = {int(i): int(m) for i, m in zip(ids[offset:offset + limit], mins[offset:offset + limit])}
+    items = []
+    if part_ids:
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(f"""
+                SELECT {ITEM_COLUMNS} FROM properties WHERE id = ANY($1::int[])""", part_ids)
+        by_id = {r["id"]: dict(r) for r in rows}
+        for i in part_ids:                              # DB는 순서를 안 지키므로 통근 순서대로 다시 맞춤
+            if i in by_id:
+                items.append({**by_id[i], "commute_min": minute[i]})
+    nxt = offset + limit
+    return {"동_코드": dong_code, "전체": int(len(ids)), "items": items, "다음_offset": nxt if nxt < len(ids) else None}
+
+
+# 목록·지도에 보내는 거래 칸 (통근 검색과 동별 목록이 같은 모양을 쓰도록 한 곳에서)
+ITEM_COLUMNS = """id, sigungu, dong, jibun, full_address, floor, area_m2,
+               deposit_man_won, monthly_rent_man_won, contract_type,
+               deal_date::text AS deal_date, build_year, lat, lng,
+               admin_dong, admin_dong_code, admin_sigungu"""
 
 BBOX_PAD_DEG = 0.01   # 영역 칸(500m) 가장자리 매물이 빠지지 않게 약 1km 여유
 
@@ -206,10 +294,7 @@ async def _properties_within(res, search_time, contract_type, max_deposit, max_m
         add("deal_date >= (SELECT max(deal_date) FROM properties) - make_interval(months => ${})", int(extra["deal_months"]))
 
     query = f"""
-        SELECT id, sigungu, dong, jibun, full_address, floor, area_m2,
-               deposit_man_won, monthly_rent_man_won, contract_type,
-               deal_date::text AS deal_date, build_year, lat, lng,
-               admin_dong, admin_dong_code, admin_sigungu
+        SELECT {ITEM_COLUMNS}
         FROM properties
         WHERE {' AND '.join(conditions)}
     """

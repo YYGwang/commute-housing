@@ -26,6 +26,7 @@
 | 401 | 로그인 필요 (토큰 없음·만료) | "로그인이 만료됐어요. 다시 로그인해 주세요." |
 | 403 | 로그인은 했지만 권한 부족 | viewer 가 판단 저장 시도 |
 | 404 | 찾을 수 없음 | 도착지 주소를 못 찾음 |
+| 410 | 보관한 검색 결과가 사라짐 | 서버가 다시 켜진 뒤 동 목록을 펼침 → 다시 검색 |
 | 422 | 값 형식 오류 (FastAPI 자동 검사) | `search_time=200` (10~90만 허용) |
 | 500 | 서버 내부 오류 | 그래프(Neo4j) 꺼짐 등 |
 
@@ -64,9 +65,31 @@
                  "monthly_rent_man_won": 60, "area_m2": 28.5, "floor": "3", "build_year": "2015",
                  "deal_date": "2026-08-21", "lat": 37.48, "lng": 126.93,
                  "admin_dong": "서원동", "admin_sigungu": "서울특별시 관악구", "commute_min": 21 } ]
-  }
+  },
+  "search_id": "3974ecb7a381",      // 동별 목록을 더 받을 때 쓰는 번호 (1-1b)
+  "areas": [                        // 조건에 맞는 '전체' 거래의 동네 요약 — 최단 통근이 짧은 순
+    { "시군구": "서울특별시 관악구", "건수": 14245, "동_수": 21, "최단_통근_분": 13,
+      "동": [ { "동_코드": "1162…", "동": "남현동", "건수": 1071, "건물_수": 402, "최단_통근_분": 13,
+                "범위": [[37.47, 126.97], [37.48, 126.99]] } ] }
+  ]
 }
 ```
+- `items` 는 통근 짧은 순 `property_limit` 건만 (지도 첫 화면 점). **목록의 동네는 `areas`** 로 그린다 (전체 거래 기준).
+- 묶는 기준은 **행정동** (`admin_dong_code`). 건수·통근 분은 가격 통계가 아니다.
+
+### 1-1b. 동별 거래 — `GET /search/reachable-area/dong`
+화면: 목록에서 동을 펼칠 때·"더 보기" (`fetchDongItems`) · 코드: `commute_search.dong_items`
+
+| 파라미터 | 필수 | 기본 | 설명 |
+| --- | --- | --- | --- |
+| `search_id` | ✓ | | 1-1 응답의 `search_id` |
+| `dong_code` | ✓ | | `areas[].동[].동_코드` |
+| `offset` · `limit` | | 0 · 50 | 몇 번째부터 몇 건 (limit 최대 200) |
+
+```json
+{ "동_코드": "1162…", "전체": 1071, "items": [ { "id": 123, "…": "1-1 items 와 같은 모양", "commute_min": 13 } ], "다음_offset": 50 }
+```
+서버는 최근 검색 8개의 결과(동별 거래 번호·통근 분)만 메모리에 보관한다. 서버가 다시 켜지면 **410** → 다시 검색.
 
 ### 1-2. 가는 방법 여러 개 — `GET /search/route_options`
 화면: 매물 상세의 경로 (`fetchRouteOptions`) · 코드: `commute_search.route_options`
@@ -197,12 +220,9 @@
 
 ## 3. 화면에서 안 쓰는 API (내부·예전 기능)
 
-지금 프론트에서 부르지 않는다. 지울지는 정리할 때 결정 (지우면 `docs/나중에_할_일.md` 에 기록).
+지금 프론트에서 부르지 않는다. 2026-12 정리: `/geocode` · `/transit/reachable-area` · `/search/route` 는 삭제했고, 아래 두 개만 남겼다.
 
 | API | 하는 일 | 상태 |
 | --- | --- | --- |
-| `GET /geocode?address=` | 주소·장소명 → 좌표 (카카오) | 디버깅용. 통근 검색이 내부에서 같은 함수를 씀 |
-| `GET /transit/reachable-area?x=&y=&search_time=&search_method=` | 출발지 기준 도달 영역 (GeoJSON) | 예전 방식(집 → 밖). 지금은 도착지 기준 `/search/reachable-area` 를 씀 |
-| `GET /search/route?sx=&sy=&ex=&ey=` | 경로 하나 | `/search/route_options` 로 대체됨 (프론트 `fetchRoute` 는 지움) |
 | `GET /search/semantic?q=` | 자연어 유사도 검색 (pgvector) | 화면 탭을 지움. 서울·경기 새 데이터는 임베딩 안 됨 |
 | `GET /valuation/summary?sigungu=&dong=&house_type=` | 동네·유형별 적정가 요약 | 관악구만, 화면 미사용 |

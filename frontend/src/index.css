@@ -41,7 +41,8 @@ header.app-header {
   top: 0;
   z-index: 20;
 }
-.logo { font-size: 20px; font-weight: 800; color: var(--ink); }
+.logo { font-size: 20px; font-weight: 800; color: var(--ink); background: none; border: 0; padding: 0; cursor: pointer; font-family: inherit; }
+.logo:focus-visible { outline: 2px solid var(--green); outline-offset: 4px; border-radius: 4px; }
 .logo span { color: var(--green); }
 header.app-header nav a {
   margin-left: 20px;
@@ -763,3 +764,12 @@ input[type=range] { width: 100%; accent-color: var(--ink); }
   .hero.overlay .search-shell.chat-mode { width: auto; }
 }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+
+/* 동네 요약 목록: 동을 펼친 뒤 '더 보기' (그 동 거래를 50건씩 더 받음) */
+.area-more { padding: 8px 16px; }
+.area-more-btn {
+  display: block; width: calc(100% - 32px); margin: 8px 16px 12px; padding: 10px;
+  border: 1px solid var(--line, #E2E4DA); border-radius: 10px; background: #fff;
+  font: inherit; font-size: 13px; color: var(--ink); cursor: pointer;
+}
+.area-more-btn:hover { background: var(--lime-soft, #EEF8D2); }

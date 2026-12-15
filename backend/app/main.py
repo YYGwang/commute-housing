@@ -1,7 +1,5 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
-from app.api.routes.transit import router as transit_router
-from app.api.routes.geocode import router as geocode_router
 from app.api.routes.search import router as search_router
 from app.api.routes.route import router as route_router
 from app.api.routes.valuation import router as valuation_router
@@ -28,8 +26,6 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-app.include_router(transit_router)
-app.include_router(geocode_router)
 app.include_router(search_router)
 app.include_router(route_router)
 app.include_router(valuation_router)
